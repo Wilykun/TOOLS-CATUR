@@ -1,7 +1,9 @@
 # Cekak Engine — Browser Extension (PC)
 
 AUTO PLAY untuk bot chess.com. Panel ♞ muncul **default** di halaman game —
-kontrol langsung klik panelnya (toggle CEKAK, BULLET 1+0, AUTO PLAY, RANDOM SPEED,
+panel disusun vertikal dengan scroll samping, pencarian fitur, dan kategori
+CORE/ENGINE/TIMING/ADVANCED. Kontrol langsung klik panelnya (toggle CEKAK,
+BULLET 1+0, AUTO PLAY, RANDOM SPEED,
 SMART PICK, AUTO INTELLIGENCE (NORMAL/SUPER SMART), BLUNDER GUARD,
 OPENING BOOK, ENDGAME BOOST, LIVE STATUS, AUTO REARM, TOP 3 SUGGESTIONS,
 CLOCK GUARD, HUMAN DELAY, SHOW SCORE, SPEED 1–30 detik, serta gaya suggestion).

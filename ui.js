@@ -32,6 +32,8 @@
     liveStatus: true,
     overlayStyle: 'box',     // 'box' | 'dot' | 'arrow' | 'dotarrow' | 'boxdot' | 'boxarrow'
     overlayOpacity: 1.0,     // 0.01..1.0 kecerahan overlay saran
+    panelCategory: 'all',
+    panelSearch: '',
     panel: null, svg: null, boxFrom: null, boxTo: null, fab: null,
     hidden: false, hideSpot: null,
     moves: [],   // saran-3: daftar langkah saran (maks 3, urut skor)
@@ -110,6 +112,8 @@
       // Mode (bullet/normal) berubah saat AUTO sudah jalan -> wajib restart,
       // kalau tidak budget lama (3s) tetap dipakai dan bullet terasa tidak jalan.
       var modeChanged = running && curOpts && (!!curOpts.bullet !== !!state.bullet);
+      var randomChanged = running && curOpts &&
+        ((curOpts.randomSpeed !== false) !== !!state.randomSpeed);
       var smartChanged = running && curOpts && ((curOpts.policy !== false) !== !!state.smart);
       var guardChanged = running && curOpts && ((curOpts.clockGuard !== false) !== !!state.clockGuard);
       var delayChanged = running && curOpts && ((curOpts.humanDelay !== false) !== !!state.humanDelay);
@@ -120,16 +124,21 @@
         ((curOpts.endgameBoost !== false) !== !!state.endgameBoost);
       var intelligenceChanged = running && curOpts &&
         (curOpts.intelligence || 'normal') !== state.autoIntelligence;
+      var movetimeChanged = running && curOpts &&
+        Number(curOpts.baseMovetime || 0) !== state.movetime;
       if (!running) {
-        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
+        AP.start({ movetime: state.bullet ? 380 : state.movetime, depth: 0, bullet: state.bullet,
+          baseMovetime: state.movetime,
           randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
           humanDelay: state.humanDelay, useBook: state.openingBook,
           blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
           intelligence: state.autoIntelligence });
-      } else if (modeChanged || smartChanged || guardChanged || delayChanged ||
-                 bookChanged || blunderChanged || endgameChanged || intelligenceChanged) {
+      } else if (modeChanged || randomChanged || smartChanged || guardChanged || delayChanged ||
+                 bookChanged || blunderChanged || endgameChanged || intelligenceChanged ||
+                 movetimeChanged) {
         AP.stop();
-        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
+        AP.start({ movetime: state.bullet ? 380 : state.movetime, depth: 0, bullet: state.bullet,
+          baseMovetime: state.movetime,
           randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
           humanDelay: state.humanDelay, useBook: state.openingBook,
           blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
@@ -152,27 +161,34 @@
     }
     syncAuto();
   }
+  function invalidateHint() {
+    hintBusy = false;
+    hintFen = '';
+    hintGen++;
+    state.thinking = false;
+    state.move = null;
+    state.moves = [];
+    state.moveScores = [];
+    state.suggestFen = null;
+    hideBoxes();
+  }
   function toggleAuto() {
-    if (!state.on) return; // CEKAK harus ON dulu
+    // AUTO PLAY membawa CEKAK aktif; keduanya tetap dapat dimatikan terpisah.
+    if (!state.on) state.on = true;
     state.auto = !state.auto;
+    invalidateHint();
     syncAuto();
   }
   function toggleRandomSpeed() {
     state.randomSpeed = !state.randomSpeed;
     saveOverlayPrefs();
-    if (state.auto && CTX.AP && CTX.AP.state && CTX.AP.state.running) {
-      CTX.AP.stop();
-      CTX.AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
-        randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
-        humanDelay: state.humanDelay, useBook: state.openingBook,
-        blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
-        intelligence: state.autoIntelligence });
-    }
-    render();
+    invalidateHint();
+    syncAuto();
   }
   function toggleSmart() {
     state.smart = !state.smart;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function setAutoIntelligence(mode) {
@@ -180,6 +196,7 @@
     state.autoIntelligence = mode;
     if (mode === 'super') state.smart = true;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function toggleHumanDelay() {
@@ -195,16 +212,19 @@
   function toggleBlunderGuard() {
     state.blunderGuard = !state.blunderGuard;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function toggleOpeningBook() {
     state.openingBook = !state.openingBook;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function toggleEndgameBoost() {
     state.endgameBoost = !state.endgameBoost;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function toggleLiveStatus() {
@@ -221,15 +241,13 @@
   function toggleTop3() {
     state.top3 = !state.top3;
     saveOverlayPrefs();
-    if (!state.top3 && state.moves && state.moves.length > 1) {
-      state.moves = state.moves.slice(0, 1);
-      state.moveScores = state.moveScores.slice(0, 1);
-    }
+    invalidateHint();
     render(); updateBoxes();
   }
   function toggleClockGuard() {
     state.clockGuard = !state.clockGuard;
     saveOverlayPrefs();
+    invalidateHint();
     syncAuto();
   }
   function adaptiveTime() {
@@ -717,9 +735,28 @@
             '<span style="color:#eee">' + state.moves[mi] + '</span>' +
             '<span style="color:#888">' + sc + '</span></div>';
         }
+
       }
       if (html !== state._legendCache) { state._legendCache = html; sl.innerHTML = html; }
     }
+  }
+
+  function filterPanel() {
+    if (!state.panel) return;
+    var query = String(state.panelSearch || '').trim().toLowerCase();
+    var cards = state.panel.querySelectorAll('[data-panel-category]');
+    cards.forEach(function (card) {
+      var category = card.getAttribute('data-panel-category');
+      var categoryMatch = state.panelCategory === 'all' || category === state.panelCategory;
+      var visible = 0;
+      card.querySelectorAll('[data-search]').forEach(function (item) {
+        var text = String(item.getAttribute('data-search') || '').toLowerCase();
+        var match = categoryMatch && (!query || text.indexOf(query) !== -1);
+        item.style.display = match ? '' : 'none';
+        if (match) visible++;
+      });
+      card.style.display = categoryMatch && visible ? '' : 'none';
+    });
   }
 
   // ===== HIDE total: panel hilang tanpa jejak; klik titik tak terlihat di
@@ -827,7 +864,7 @@
     var d = document.createElement('div');
     d.id = 'cekakPCPanel';
     d.className = 'cekak-panel';
-    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:min(760px,calc(100vw - 28px));height:min(360px,calc(100vh - 28px));max-width:calc(100vw - 28px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13);scrollbar-gutter:stable';
+    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:min(430px,calc(100vw - 28px));height:min(720px,calc(100vh - 28px));max-width:calc(100vw - 28px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13);scrollbar-gutter:stable';
     d.innerHTML =
       '<style>' +
         '@keyframes cekakSpin{to{transform:rotate(360deg)}}' +
@@ -835,9 +872,8 @@
         '.cekak-spinner{width:12px;height:12px;border:2px solid rgba(255,213,79,.25);border-top-color:#ffd54f;border-radius:50%;animation:cekakSpin .8s linear infinite;will-change:transform}' +
         '.cekak-thinking{animation:cekakBreathe 1.2s ease-in-out infinite}' +
         '.cekak-panel::-webkit-scrollbar{width:8px}.cekak-panel::-webkit-scrollbar-track{background:rgba(255,255,255,.03);border-radius:8px}.cekak-panel::-webkit-scrollbar-thumb{background:rgba(105,240,174,.45);border-radius:8px}' +
-        '.cekak-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cekak-grid>*{min-width:0}.cekak-advanced{grid-template-columns:repeat(4,minmax(0,1fr))}.cekak-advanced>*{min-width:0}' +
-        '@media(max-width:900px){.cekak-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cekak-advanced{grid-template-columns:repeat(2,minmax(0,1fr))}}' +
-        '@media(max-width:620px){.cekak-grid,.cekak-advanced{grid-template-columns:minmax(0,1fr)}}' +
+        '.cekak-grid{display:flex!important;flex-direction:column}.cekak-grid>*{min-width:0;width:100%;box-sizing:border-box}.cekak-advanced{display:grid;grid-template-columns:minmax(0,1fr)!important}.cekak-advanced>*{min-width:0}' +
+        '.cekak-category-btn.active{background:#69f0ae!important;color:#111!important}.cekak-search{outline:none}.cekak-search:focus{border-color:#69f0ae!important;box-shadow:0 0 0 2px rgba(105,240,174,.12)}' +
       '</style>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
         '<div id="cekakTop" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:16px"></div>' +
@@ -846,30 +882,40 @@
           '<div id="cekakMin" title="Minimize" style="cursor:pointer;font-size:18px;color:#69f0ae;padding:0 6px">−</div>' +
         '</div>' +
       '</div>' +
-      '<div id="cekakBody" class="cekak-grid" style="display:grid;gap:10px 12px;margin-top:10px">' +
+      '<div style="position:sticky;top:-14px;z-index:2;margin:10px -14px 0;padding:10px 14px;background:rgba(7,11,11,.97);border-top:1px solid rgba(105,240,174,.12);border-bottom:1px solid rgba(105,240,174,.12)">' +
+        '<input id="cekakSearch" class="cekak-search" type="search" placeholder="Cari fitur..." aria-label="Cari fitur" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid rgba(105,240,174,.35);border-radius:8px;background:#111;color:#e8fff4;font:12px monospace">' +
+        '<div id="cekakCategories" style="display:flex;gap:6px;margin-top:8px;overflow-x:auto;padding-bottom:2px">' +
+          '<button type="button" class="cekak-category-btn active" data-category="all" style="padding:5px 9px;border:1px solid #69f0ae;border-radius:7px;background:#69f0ae;color:#111;font:bold 10px monospace;cursor:pointer;white-space:nowrap">SEMUA</button>' +
+          '<button type="button" class="cekak-category-btn" data-category="core" style="padding:5px 9px;border:1px solid #69f0ae;border-radius:7px;background:transparent;color:#69f0ae;font:bold 10px monospace;cursor:pointer;white-space:nowrap">CORE</button>' +
+          '<button type="button" class="cekak-category-btn" data-category="engine" style="padding:5px 9px;border:1px solid #69f0ae;border-radius:7px;background:transparent;color:#69f0ae;font:bold 10px monospace;cursor:pointer;white-space:nowrap">ENGINE</button>' +
+          '<button type="button" class="cekak-category-btn" data-category="timing" style="padding:5px 9px;border:1px solid #69f0ae;border-radius:7px;background:transparent;color:#69f0ae;font:bold 10px monospace;cursor:pointer;white-space:nowrap">TIMING</button>' +
+          '<button type="button" class="cekak-category-btn" data-category="advanced" style="padding:5px 9px;border:1px solid #69f0ae;border-radius:7px;background:transparent;color:#69f0ae;font:bold 10px monospace;cursor:pointer;white-space:nowrap">ADVANCED</button>' +
+        '</div>' +
+      '</div>' +
+      '<div id="cekakBody" class="cekak-grid" style="display:flex;flex-direction:column;gap:10px;margin-top:10px">' +
         '<div id="cekakMsg" style="grid-column:1 / -1;font-size:11px;color:#ffd54f"></div>' +
         '<div id="cekakStatusSummary" style="display:none;grid-column:1 / -1;padding:6px 8px;border-radius:7px;background:rgba(105,240,174,.055);border:1px solid rgba(105,240,174,.13);font-size:10px;line-height:1.5"></div>' +
-        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+        '<div data-panel-category="core" style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
           '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">CORE</div>' +
-          '<div id="cekakBullet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakAuto" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakLiveStatus" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakBullet" data-search="bullet 1+0 fast mode" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakAuto" data-search="auto play autopilot main sendiri" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakLiveStatus" data-search="live status engine clock moves" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
         '</div>' +
-        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+        '<div data-panel-category="engine" style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
           '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ENGINE</div>' +
-          '<div id="cekakIntelligence" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 4px;border-radius:7px"></div>' +
-          '<div id="cekakSmart" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakBlunderGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakIntelligence" data-search="auto intelligence normal super smart" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 4px;border-radius:7px"></div>' +
+          '<div id="cekakSmart" data-search="smart pick pilihan aman" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakBlunderGuard" data-search="blunder guard aman risiko" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
         '</div>' +
-        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+        '<div data-panel-category="timing" style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
           '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">TIMING</div>' +
-          '<div id="cekakClockGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div style="display:flex;align-items:center;gap:8px;padding:6px 4px">' +
+          '<div id="cekakClockGuard" data-search="clock guard waktu clock" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div data-search="speed waktu berpikir movetime" style="display:flex;align-items:center;gap:8px;padding:6px 4px">' +
             '<span style="color:#ffd54f;font-size:14px">SPEED</span>' +
             '<input id="cekakSpeed" type="range" min="' + MIN_SPEED + '" max="' + MAX_SPEED + '" step="' + SPEED_STEP + '" value="8" style="width:140px;accent-color:#69f0ae;cursor:pointer">' +
             '<span id="cekakSpeedVal" style="color:#ffd54f;font-size:14px">3s</span>' +
           '</div>' +
-          '<div style="padding:6px 4px">' +
+          '<div data-search="suggestion style overlay box dot arrow brightness" style="padding:6px 4px">' +
             '<span style="color:#ffd54f;font-size:14px">SUGGESTION STYLE</span>' +
             '<div id="cekakOverlayBtns" style="display:flex;gap:5px;margin-top:5px"></div>' +
             '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">' +
@@ -880,16 +926,16 @@
             '<div id="cekakSuggestList" style="margin-top:6px;font-size:12px;line-height:1.5"></div>' +
           '</div>' +
         '</div>' +
-        '<div class="cekak-advanced" style="grid-column:1 / -1;display:grid;gap:6px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+        '<div class="cekak-advanced" data-panel-category="advanced" style="grid-column:1 / -1;display:grid;gap:6px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
           '<div style="grid-column:1 / -1;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ADVANCED</div>' +
-          '<div id="cekakEngineV2" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:default"></div>' +
-          '<div id="cekakRandomSpeed" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakAutoRearm" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakTop3" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakOpeningBook" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakEndgameBoost" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakHumanDelay" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-          '<div id="cekakShowScore" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakEngineV2" data-search="engine v2 locked" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:default"></div>' +
+          '<div id="cekakRandomSpeed" data-search="random speed variasi waktu" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakAutoRearm" data-search="auto rearm lanjut game baru" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakTop3" data-search="top 3 suggestions kandidat" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakOpeningBook" data-search="opening book pembukaan" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakEndgameBoost" data-search="endgame boost akhir permainan" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakHumanDelay" data-search="human delay jeda natural" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakShowScore" data-search="show score skor kandidat" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
         '</div>' +
       '</div>';
     document.body.appendChild(d);
@@ -905,6 +951,7 @@
       if (state.bullet) {
         state.on = true;
       }
+      invalidateHint();
       syncAuto();
     });
     d.querySelector('#cekakAuto').addEventListener('click', function () {
@@ -947,11 +994,31 @@
     d.querySelector('#cekakEndgameBoost').addEventListener('click', function () {
       toggleEndgameBoost();
     });
+    var search = d.querySelector('#cekakSearch');
+    search.value = state.panelSearch || '';
+    search.addEventListener('input', function () {
+      state.panelSearch = search.value;
+      filterPanel();
+    });
+    d.querySelector('#cekakCategories').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-category]') : null;
+      if (!btn) return;
+      state.panelCategory = btn.getAttribute('data-category');
+      d.querySelectorAll('.cekak-category-btn').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+      filterPanel();
+    });
+    d.querySelectorAll('.cekak-category-btn').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-category') === state.panelCategory);
+    });
     var slider = d.querySelector('#cekakSpeed');
     slider.value = String(state.movetime / 1000);
     slider.addEventListener('input', function () {
       if (state.bullet) { slider.value = String(state.movetime / 1000); return; }
       state.movetime = Math.round(parseFloat(slider.value) * 1000);
+      invalidateHint();
+      syncAuto();
       render();
     });
     // ===== gaya overlay saran: ikon visual + kecerahan =====
@@ -995,6 +1062,7 @@
       render();
     });
     setupFab();
+    filterPanel();
     render();
   }
 
@@ -1040,12 +1108,14 @@
     else if (c === 'toggle-bullet') {
       state.bullet = !state.bullet;
       if (state.bullet) { state.on = true; }
+      invalidateHint();
       syncAuto();
     }
     else if (c === 'set-movetime') {
       if (!state.bullet) {
         state.movetime = Math.round(parseFloat(d.value) * 1000) || 3000;
-        render();
+        invalidateHint();
+        syncAuto();
       }
     }
     else if (c === 'minimize') setMinimized(true);
