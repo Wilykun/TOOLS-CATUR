@@ -28,6 +28,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const jitter = (base, spread) => sleep(Math.max(0, base + (Math.random() * 2 - 1) * spread));
   const humanGap = (a, b) => sleep(a + Math.random() * (b - a));
+  const moveGap = (a, b) => (S.opts && S.opts.humanDelay === false) ? sleep(0) : humanGap(a, b);
   const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const LOG = [];
   const say = (msg, data) => {
@@ -110,7 +111,7 @@
     const piece = el.querySelector('.piece.' + sqClass(sq));
     const target = piece || el;
     fire(target, 'pointerdown', p.x, p.y, 1);
-    await humanGap(S.opts && S.opts.bullet ? 25 : 40, S.opts && S.opts.bullet ? 70 : 110);
+    await moveGap(S.opts && S.opts.bullet ? 25 : 40, S.opts && S.opts.bullet ? 70 : 110);
     fire(target, 'pointerup', p.x, p.y, 0);
   }
 
@@ -143,7 +144,7 @@
       return { ok: false, err: 'out-of-board' };
     }
     await tapSquare(mv.from, gm);
-    await humanGap(S.opts && S.opts.bullet ? 15 : 60, S.opts && S.opts.bullet ? 60 : 180);
+    await moveGap(S.opts && S.opts.bullet ? 15 : 60, S.opts && S.opts.bullet ? 60 : 180);
     const gm2 = geom();
     await tapSquare(mv.to, gm2);
     if (mv.promo) {
@@ -174,13 +175,13 @@
             pointerId: 1, pointerType: 'mouse', isPrimary: true,
             button: 0, buttons: type === 'pointerdown' ? 1 : 0,
           }));
-          fire('pointerdown'); await humanGap(S.opts && S.opts.bullet ? 25 : 40, S.opts && S.opts.bullet ? 70 : 110); fire('pointerup');
+          fire('pointerdown'); await moveGap(S.opts && S.opts.bullet ? 25 : 40, S.opts && S.opts.bullet ? 70 : 110); fire('pointerup');
           say('promo-picked', { cls, want });
-          await humanGap(90, 180);
+          await moveGap(90, 180);
           return { ok: true };
         }
       }
-      await humanGap(90, 180);
+      await moveGap(90, 180);
     }
     say('promo-picker-not-found', { want });
     return { ok: false, err: 'no-picker' };
@@ -394,8 +395,8 @@ self.onmessage = function (ev) {
       }
       return Math.max(0, Math.min(1, c));
     },
-    budgetMs(base, complexity, bullet, ply, clockMs) {
-      const z = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+    budgetMs(base, complexity, bullet, ply, clockMs, randomSpeed, clockGuard, intelligence) {
+      const z = randomSpeed === false ? 0 : (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
       let v = base * (0.55 + 0.9 * complexity) * Math.exp(z * 0.4);
       if (bullet) {
         // Bank waktu menipis seiring permainan: decay agar tidak timeout di ujung.
@@ -403,9 +404,10 @@ self.onmessage = function (ev) {
         v = Math.max(180, Math.min(950, v * decay));
       }
       else v = Math.max(250, Math.min(Math.max(800, base * 2), v));
+      if (intelligence === 'super') v *= 1.18;
       // Cap berbasis sisa waktu nyata: jangan bakar lebih dari 1/12 (bullet) atau
       // 1/8 (normal) sisa jam kita untuk satu langkah.
-      if (clockMs != null && clockMs >= 0) {
+      if (clockGuard !== false && clockMs != null && clockMs >= 0) {
         const lim = bullet ? Math.max(100, clockMs / 12) : Math.max(300, clockMs / 8);
         v = Math.min(v, lim);
       }
@@ -449,8 +451,9 @@ self.onmessage = function (ev) {
     selectMove(cands, fen, opts) {
       if (!cands || !cands.length) return null;
       const top = cands[0];
+      const superMode = opts && opts.intelligence === 'super';
       if (cands.length === 1) { S.topStreak = (S.topStreak || 0) + 1; return top; }
-      const forced = (top.score - cands[1].score) >= 250;
+      const forced = (top.score - cands[1].score) >= (superMode ? 90 : 120);
       if (forced) { S.topStreak = (S.topStreak || 0) + 1; return top; }
       // Skor tiga teratas IDENTIK = bound PVS yang belum ter-search ulang
       // (anggaran kandidat habis). Defisit semu 0cp -> jangan sampling acak,
@@ -460,7 +463,10 @@ self.onmessage = function (ev) {
       }
       const cx = this.complexity(fen, cands);
       // Deficit cap: langkah >N cp di bawah terbaik tidak pernah dipilih sampling.
-      const maxDef = (opts && opts.bullet) ? 25 : 30;
+      const guard = opts && opts.blunderGuard !== false;
+      const maxDef = superMode ? ((opts && opts.bullet) ? 8 : 12)
+        : guard ? ((opts && opts.bullet) ? 10 : 14)
+        : ((opts && opts.bullet) ? 16 : 22);
       // KING GUARD: raja jalan ke tengah (non-rokade) dikeluarkan dari kandidat
       // selama queen masih ada, asalkan ada alternatif sehat dalam batas defisit.
       let pool = cands;
@@ -472,18 +478,20 @@ self.onmessage = function (ev) {
       const eligible = pool.filter(c => (poolTop.score - c.score) <= maxDef);
       if (eligible.length <= 1) { S.topStreak = eligible[0] === top ? (S.topStreak || 0) + 1 : 0; return eligible[0] || poolTop; }
       // streak cap: setelah 4x top-move berturut-turut, paksa variasi
-      if ((S.topStreak || 0) >= 4 && eligible.length > 1 && (poolTop.score - eligible[1].score) <= 60) { S.topStreak = 0; return eligible[1]; }
+      if ((S.topStreak || 0) >= 3 && eligible.length > 1 && (poolTop.score - eligible[1].score) <= 45) { S.topStreak = 0; return eligible[1]; }
       // blunder draw terkontrol, lebih sering di posisi kompleks
       // Pembukaan live: variasi diperlebar (tau x1.7 + blunder draw naik, kecuali bullet).
       const opening = this.plyOfFen(fen) < 12 && this.isLivePage();
-      const pBlunderBase = 0.02 + 0.04 * cx + (opening && !(opts && opts.bullet) ? 0.03 : 0);
+      const pBlunderBase = (guard || superMode) ? 0
+        : 0.008 + 0.018 * cx + (opening && !(opts && opts.bullet) ? 0.01 : 0);
       const pBlunder = (opts && opts.bullet) ? pBlunderBase * 0.35 : pBlunderBase;
       if (eligible.length > 2 && Math.random() < pBlunder) {
         const pool = eligible.slice(2, Math.min(5, eligible.length));
         S.topStreak = 0;
         return pool[(Math.random() * pool.length) | 0];
       }
-      const tau = 90 * (0.7 + 0.9 * cx) * (opening ? 1.7 : 1);
+      const tau = (superMode ? 38 : (guard ? 52 : 72)) *
+        (0.7 + 0.9 * cx) * (opening ? 1.35 : 1);
       const upto = Math.min(5, eligible.length);
       let sum = 0; const w = [];
       for (let i = 0; i < upto; i++) { const wi = Math.exp(-(poolTop.score - eligible[i].score) / tau); w.push(wi); sum += wi; }
@@ -559,11 +567,18 @@ self.onmessage = function (ev) {
     const t0 = performance.now();
     let mv;
     try {
-      const mt = Policy.budgetMs(S.opts.movetime, Policy.fenComplexity(fen), S.opts.bullet, Policy.plyOfFen(fen), st.clockMs);
-      const r = await engineBestMove(fen, mt, S.opts.depth || 0, S.opts.policy !== false ? 5 : 0);
+      const mt = Policy.budgetMs(S.opts.movetime, Policy.fenComplexity(fen), S.opts.bullet,
+        Policy.plyOfFen(fen), st.clockMs, S.opts.randomSpeed, S.opts.clockGuard,
+        S.opts.intelligence);
+      const topN = S.opts.intelligence === 'super' ? 8 : 5;
+      const r = await engineBestMove(fen, mt, S.opts.depth || 0, S.opts.policy !== false ? topN : 0);
       mv = r.move;
       if (S.opts.policy !== false && r.candidates && r.candidates.length > 1) {
-        const picked = Policy.selectMove(r.candidates, fen, { bullet: !!S.opts.bullet });
+        const picked = Policy.selectMove(r.candidates, fen, {
+          bullet: !!S.opts.bullet,
+          blunderGuard: S.opts.blunderGuard !== false,
+          intelligence: S.opts.intelligence
+        });
         if (picked && picked.move) mv = picked.move;
       }
       const mvUci = mv && (mv.from + mv.to + (mv.promo || ''));
@@ -589,7 +604,7 @@ self.onmessage = function (ev) {
     // Verifikasi sekali setelah dua RAF + jeda bervariasi (bukan poll 24x100ms).
     let ok = false, seen = null;
     await raf2();
-    await (S.opts && S.opts.bullet ? humanGap(10, 50) : humanGap(80, 220));
+    await (S.opts && S.opts.bullet ? moveGap(10, 50) : moveGap(80, 220));
     const g2 = g0();
     if (g2) {
       try {
@@ -660,7 +675,17 @@ self.onmessage = function (ev) {
     start(opts = {}) {
       // Jangan kena 'already-running' kalau loop sebenarnya tidak jalan
       // (bug lama: stop() saat makeEngine loading -> running nyangkut true).
-      S.opts = Object.assign({ movetime: 300, depth: 0, maxMoves: 0 }, opts);
+      S.opts = Object.assign({
+        movetime: 300, depth: 0, maxMoves: 0, randomSpeed: true, clockGuard: true,
+        humanDelay: true,
+        intelligence: 'normal'
+      }, opts);
+      if (S.opts.useBook === undefined) {
+        S.opts.useBook = /\/play\/computer|\/analysis/.test(location.pathname);
+      }
+      if (S.engine && S.engine.wasm) {
+        S.engine.worker.postMessage({ type: 'setbook', value: S.opts.useBook ? 1 : 0 });
+      }
       S.stop = false; S.running = true; S.moves = 0; S.result = null; S.myColor = null; S.topStreak = 0;
       var gen = (S.gen || 0) + 1; S.gen = gen;
       // engine dimuat di background supaya start() instan
@@ -706,12 +731,32 @@ self.onmessage = function (ev) {
     /** akses engine (untuk testing) */
     engine: () => S.engine,
     /** panggil engine langsung (untuk testing) */
-    think: async (fen, movetime, depth, bullet) => {
+    think: async (fen, movetime, depth, bullet, policyOverride,
+      blunderGuardOverride, useBookOverride, intelligenceOverride) => {
+      if (typeof useBookOverride === 'boolean') {
+        S.opts = Object.assign({}, S.opts || {}, { useBook: useBookOverride });
+        if (S.engine && S.engine.wasm) {
+          S.engine.worker.postMessage({ type: 'setbook', value: useBookOverride ? 1 : 0 });
+        }
+      }
       if (!S.engine) S.engine = await makeEngine();
-      const r = await engineBestMove(fen, movetime || 300, depth || 0, (!S.opts || S.opts.policy !== false) ? 5 : 0);
+      const usePolicy = typeof policyOverride === 'boolean'
+        ? policyOverride
+        : (!S.opts || S.opts.policy !== false);
+      const intelligence = intelligenceOverride === 'super' ? 'super'
+        : (intelligenceOverride === 'normal' ? 'normal'
+          : (S.opts && S.opts.intelligence === 'super' ? 'super' : 'normal'));
+      const r = await engineBestMove(fen, movetime || 300, depth || 0,
+        usePolicy ? (intelligence === 'super' ? 8 : 5) : 0);
       // Mode saran: kotak menampilkan hasil Policy (bervariasi), bukan best mentah.
-      if (r.candidates && r.candidates.length > 1 && (!S.opts || S.opts.policy !== false)) {
-        const picked = Policy.selectMove(r.candidates, fen, { bullet: !!bullet });
+      if (r.candidates && r.candidates.length > 1 && usePolicy) {
+        const picked = Policy.selectMove(r.candidates, fen, {
+          bullet: !!bullet,
+          blunderGuard: typeof blunderGuardOverride === 'boolean'
+            ? blunderGuardOverride
+            : true,
+          intelligence
+        });
         if (picked && picked.move) { r.move = picked.move; r.policyPick = true; }
       }
       return r;

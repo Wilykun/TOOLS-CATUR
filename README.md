@@ -1,11 +1,14 @@
 # Cekak Engine — Browser Extension (PC)
 
 AUTO PLAY untuk bot chess.com. Panel ♞ muncul **default** di halaman game —
-kontrol langsung klik panelnya (toggle CEKAK, BULLET 1+0, AUTO PLAY, SPEED,
-tombol − untuk minimize jadi ♞ yang bisa digeser). Tidak ada shortcut keyboard.
+kontrol langsung klik panelnya (toggle CEKAK, BULLET 1+0, AUTO PLAY, RANDOM SPEED,
+SMART PICK, AUTO INTELLIGENCE (NORMAL/SUPER SMART), BLUNDER GUARD,
+OPENING BOOK, ENDGAME BOOST, LIVE STATUS, AUTO REARM, TOP 3 SUGGESTIONS,
+CLOCK GUARD, HUMAN DELAY, SHOW SCORE, SPEED 1–30 detik, serta gaya suggestion).
+Tombol − untuk
+minimize jadi ♞ yang bisa digeser. Tidak ada shortcut keyboard.
 
-Ada gate: tidak start sebelum move ke-6, cooldown 20–90 detik setelah game selesai,
-maksimal 6 game per sesi. Semua global halaman memakai satu handle acak per load
+AUTO PLAY tidak dibatasi jumlah game atau cooldown. Semua global halaman memakai satu handle acak per load
 (`window[window.__bkey]`), tidak ada `window.AP` / `window.CEKAK_UI` lagi.
 
 ## Pasang (Chrome / Edge / Brave)
@@ -18,7 +21,17 @@ maksimal 6 game per sesi. Semua global halaman memakai satu handle acak per load
 1. Buka game **bot** chess.com (contoh: Play vs Bot)
 2. Extension otomatis inject engine + autopilot + panel ♞ di pojok kanan atas
 3. Klik baris ♞ CEKAK / AUTO PLAY untuk START-STOP, BULLET untuk mode 1+0,
-   SPEED untuk movetime, tombol − untuk minimize. Kotak hijau = asal, kuning = tujuan.
+   RANDOM SPEED untuk variasi waktu per langkah, SPEED untuk movetime 1–30 detik,
+   SMART PICK untuk pilihan kandidat yang lebih aman, AUTO INTELLIGENCE untuk
+   memilih NORMAL atau SUPER SMART, BLUNDER GUARD untuk
+   memperketat kandidat berisiko, OPENING BOOK untuk membuka book engine,
+   ENDGAME BOOST untuk menambah waktu berpikir saat buah tersisa sedikit,
+   LIVE STATUS untuk menampilkan engine, clock, moves, dan status thinking,
+   AUTO REARM untuk lanjut otomatis setelah game selesai, TOP 3 untuk
+   menampilkan tiga kandidat, CLOCK GUARD untuk membatasi search berdasarkan
+   sisa waktu, HUMAN DELAY untuk jeda langkah lebih natural, SHOW SCORE untuk
+   menampilkan skor kandidat, dan pilihan style untuk mengubah visual saran.
+   Tombol − untuk minimize.
 
 ## Catatan penting
 - Tidak ada `web_accessible_resources`: WASM diambil service worker lalu

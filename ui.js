@@ -12,13 +12,25 @@
   var gamesThisSession = 0;       // statistik saja (tidak lagi memblokir AUTO)
   var pendingArm = false, armMsg = '';   // status arm untuk panel
 
-  var MIN_SPEED = 1, MAX_SPEED = 20, SPEED_STEP = 0.5;
+  var MIN_SPEED = 1, MAX_SPEED = 30, SPEED_STEP = 0.5;
   var state = {
     on: false,          // CEKAK engine aktif (boleh tanpa auto play)
     auto: false,        // AUTO PLAY aktif (boleh tanpa engine? tidak — auto butuh engine)
     bullet: false, minimized: false, showUi: false,
     movetime: 3000,
-    overlayStyle: 'box',     // 'box' | 'dot' | 'arrow' | 'dotarrow'
+    randomSpeed: true,
+    smart: true,
+    autoIntelligence: 'normal', // 'normal' | 'super'
+    autoRearm: true,
+    top3: true,
+    clockGuard: true,
+    humanDelay: true,
+    showScore: true,
+    blunderGuard: true,
+    openingBook: true,
+    endgameBoost: true,
+    liveStatus: true,
+    overlayStyle: 'box',     // 'box' | 'dot' | 'arrow' | 'dotarrow' | 'boxdot' | 'boxarrow'
     overlayOpacity: 1.0,     // 0.01..1.0 kecerahan overlay saran
     panel: null, svg: null, boxFrom: null, boxTo: null, fab: null,
     hidden: false, hideSpot: null,
@@ -29,14 +41,51 @@
   // Preferensi overlay persisten antar reload halaman.
   try {
     var _os = localStorage.getItem('cekak.overlayStyle');
-    if (_os === 'box' || _os === 'dot' || _os === 'arrow' || _os === 'dotarrow') state.overlayStyle = _os;
+    if (_os === 'box' || _os === 'dot' || _os === 'arrow' || _os === 'dotarrow' ||
+        _os === 'boxdot' || _os === 'boxarrow') state.overlayStyle = _os;
     var _op = parseFloat(localStorage.getItem('cekak.overlayOpacity'));
     if (isFinite(_op) && _op >= 0.01 && _op <= 1) state.overlayOpacity = _op;
+    var _rs = localStorage.getItem('cekak.randomSpeed');
+    if (_rs === '0' || _rs === '1') state.randomSpeed = _rs === '1';
+    var _sm = localStorage.getItem('cekak.smart');
+    if (_sm === '0' || _sm === '1') state.smart = _sm === '1';
+    var _ai = localStorage.getItem('cekak.autoIntelligence');
+    if (_ai === 'normal' || _ai === 'super') state.autoIntelligence = _ai;
+    var _ar = localStorage.getItem('cekak.autoRearm');
+    if (_ar === '0' || _ar === '1') state.autoRearm = _ar === '1';
+    var _t3 = localStorage.getItem('cekak.top3');
+    if (_t3 === '0' || _t3 === '1') state.top3 = _t3 === '1';
+    var _cg = localStorage.getItem('cekak.clockGuard');
+    if (_cg === '0' || _cg === '1') state.clockGuard = _cg === '1';
+    var _hd = localStorage.getItem('cekak.humanDelay');
+    if (_hd === '0' || _hd === '1') state.humanDelay = _hd === '1';
+    var _ss = localStorage.getItem('cekak.showScore');
+    if (_ss === '0' || _ss === '1') state.showScore = _ss === '1';
+    var _bg = localStorage.getItem('cekak.blunderGuard');
+    if (_bg === '0' || _bg === '1') state.blunderGuard = _bg === '1';
+    var _ob = localStorage.getItem('cekak.openingBook');
+    if (_ob === '0' || _ob === '1') state.openingBook = _ob === '1';
+    var _eg = localStorage.getItem('cekak.endgameBoost');
+    if (_eg === '0' || _eg === '1') state.endgameBoost = _eg === '1';
+    var _ls = localStorage.getItem('cekak.liveStatus');
+    if (_ls === '0' || _ls === '1') state.liveStatus = _ls === '1';
   } catch (e) {}
   function saveOverlayPrefs() {
     try {
       localStorage.setItem('cekak.overlayStyle', state.overlayStyle);
       localStorage.setItem('cekak.overlayOpacity', String(state.overlayOpacity));
+      localStorage.setItem('cekak.randomSpeed', state.randomSpeed ? '1' : '0');
+      localStorage.setItem('cekak.smart', state.smart ? '1' : '0');
+      localStorage.setItem('cekak.autoIntelligence', state.autoIntelligence);
+      localStorage.setItem('cekak.autoRearm', state.autoRearm ? '1' : '0');
+      localStorage.setItem('cekak.top3', state.top3 ? '1' : '0');
+      localStorage.setItem('cekak.clockGuard', state.clockGuard ? '1' : '0');
+      localStorage.setItem('cekak.humanDelay', state.humanDelay ? '1' : '0');
+      localStorage.setItem('cekak.showScore', state.showScore ? '1' : '0');
+      localStorage.setItem('cekak.blunderGuard', state.blunderGuard ? '1' : '0');
+      localStorage.setItem('cekak.openingBook', state.openingBook ? '1' : '0');
+      localStorage.setItem('cekak.endgameBoost', state.endgameBoost ? '1' : '0');
+      localStorage.setItem('cekak.liveStatus', state.liveStatus ? '1' : '0');
     } catch (e) {}
   }
   CTX.UI = state;
@@ -61,11 +110,30 @@
       // Mode (bullet/normal) berubah saat AUTO sudah jalan -> wajib restart,
       // kalau tidak budget lama (3s) tetap dipakai dan bullet terasa tidak jalan.
       var modeChanged = running && curOpts && (!!curOpts.bullet !== !!state.bullet);
+      var smartChanged = running && curOpts && ((curOpts.policy !== false) !== !!state.smart);
+      var guardChanged = running && curOpts && ((curOpts.clockGuard !== false) !== !!state.clockGuard);
+      var delayChanged = running && curOpts && ((curOpts.humanDelay !== false) !== !!state.humanDelay);
+      var bookChanged = running && curOpts && ((curOpts.useBook !== false) !== !!state.openingBook);
+      var blunderChanged = running && curOpts &&
+        ((curOpts.blunderGuard !== false) !== !!state.blunderGuard);
+      var endgameChanged = running && curOpts &&
+        ((curOpts.endgameBoost !== false) !== !!state.endgameBoost);
+      var intelligenceChanged = running && curOpts &&
+        (curOpts.intelligence || 'normal') !== state.autoIntelligence;
       if (!running) {
-        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet });
-      } else if (modeChanged) {
+        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
+          randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
+          humanDelay: state.humanDelay, useBook: state.openingBook,
+          blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
+          intelligence: state.autoIntelligence });
+      } else if (modeChanged || smartChanged || guardChanged || delayChanged ||
+                 bookChanged || blunderChanged || endgameChanged || intelligenceChanged) {
         AP.stop();
-        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet });
+        AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
+          randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
+          humanDelay: state.humanDelay, useBook: state.openingBook,
+          blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
+          intelligence: state.autoIntelligence });
       }
     } else {
       pendingArm = false; armMsg = '';
@@ -89,6 +157,81 @@
     state.auto = !state.auto;
     syncAuto();
   }
+  function toggleRandomSpeed() {
+    state.randomSpeed = !state.randomSpeed;
+    saveOverlayPrefs();
+    if (state.auto && CTX.AP && CTX.AP.state && CTX.AP.state.running) {
+      CTX.AP.stop();
+      CTX.AP.start({ movetime: adaptiveTime(), depth: 0, bullet: state.bullet,
+        randomSpeed: state.randomSpeed, policy: state.smart, clockGuard: state.clockGuard,
+        humanDelay: state.humanDelay, useBook: state.openingBook,
+        blunderGuard: state.blunderGuard, endgameBoost: state.endgameBoost,
+        intelligence: state.autoIntelligence });
+    }
+    render();
+  }
+  function toggleSmart() {
+    state.smart = !state.smart;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function setAutoIntelligence(mode) {
+    if (mode !== 'normal' && mode !== 'super') return;
+    state.autoIntelligence = mode;
+    if (mode === 'super') state.smart = true;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function toggleHumanDelay() {
+    state.humanDelay = !state.humanDelay;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function toggleShowScore() {
+    state.showScore = !state.showScore;
+    saveOverlayPrefs();
+    render();
+  }
+  function toggleBlunderGuard() {
+    state.blunderGuard = !state.blunderGuard;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function toggleOpeningBook() {
+    state.openingBook = !state.openingBook;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function toggleEndgameBoost() {
+    state.endgameBoost = !state.endgameBoost;
+    saveOverlayPrefs();
+    syncAuto();
+  }
+  function toggleLiveStatus() {
+    state.liveStatus = !state.liveStatus;
+    saveOverlayPrefs();
+    render();
+  }
+  function toggleAutoRearm() {
+    state.autoRearm = !state.autoRearm;
+    saveOverlayPrefs();
+    if (!state.autoRearm) state._needRearm = false;
+    render();
+  }
+  function toggleTop3() {
+    state.top3 = !state.top3;
+    saveOverlayPrefs();
+    if (!state.top3 && state.moves && state.moves.length > 1) {
+      state.moves = state.moves.slice(0, 1);
+      state.moveScores = state.moveScores.slice(0, 1);
+    }
+    render(); updateBoxes();
+  }
+  function toggleClockGuard() {
+    state.clockGuard = !state.clockGuard;
+    saveOverlayPrefs();
+    syncAuto();
+  }
   function adaptiveTime() {
     // Budget berbasis kompleksitas posisi (heuristik jumlah buah), bukan angka tetap.
     var stA = CTX.AP ? CTX.AP.status() : null;
@@ -98,8 +241,9 @@
     var cx = pieces >= 28 ? 0.55 : pieces >= 16 ? 1.0 : pieces >= 10 ? 0.7 : 0.45;
     // Bullet 1+0: landasan ~500ms agar tidak kalah timeout; lalu divariasikan.
     var base = state.bullet ? 380 : state.movetime;
-    var z = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+    var z = state.randomSpeed ? (Math.random() + Math.random() + Math.random() - 1.5) / 1.5 : 0;
     var v = base * (0.55 + 0.9 * cx) * Math.exp(z * 0.4);
+    if (state.endgameBoost && pieces < 10) v *= 1.25;
     var outV;
     if (state.bullet) {
       var fm = parseInt((fen || '').split(' ')[5] || '1', 10) || 1;
@@ -109,7 +253,7 @@
       outV = Math.max(250, Math.min(Math.max(800, base * 2), v));
     }
     var clockMs = stA && stA.board ? stA.board.clockMs : null;
-    if (clockMs != null && clockMs >= 0) {
+    if (state.clockGuard && clockMs != null && clockMs >= 0) {
       var lim = state.bullet ? Math.max(100, clockMs / 12) : Math.max(300, clockMs / 8);
       outV = Math.min(outV, lim);
     }
@@ -227,9 +371,9 @@
   // Saran-3: grup hanya tampil bila peringkatnya ada di state.moves.
   function applyOverlayVisibility() {
     var sty = state.overlayStyle || 'box';
-    var showBox = sty === 'box';
-    var showDot = sty === 'dot' || sty === 'dotarrow';
-    var showArrow = sty === 'arrow' || sty === 'dotarrow';
+    var showBox = sty === 'box' || sty === 'boxdot' || sty === 'boxarrow';
+    var showDot = sty === 'dot' || sty === 'dotarrow' || sty === 'boxdot';
+    var showArrow = sty === 'arrow' || sty === 'dotarrow' || sty === 'boxarrow';
     var count = (state.moves && state.moves.length) ? state.moves.length : (state.move ? 1 : 0);
     (state.rankEls || []).forEach(function (g, i) {
       var vis = i < count;
@@ -372,6 +516,33 @@
     return '<span style="display:inline-flex;vertical-align:middle;width:40px;height:20px;border-radius:10px;margin:0 8px;background:' + (on ? '#69f0ae' : '#555') + ';position:relative">' +
       '<span style="position:absolute;top:3px;left:' + (on ? '22px' : '3px') + ';width:14px;height:14px;border-radius:50%;background:#111"></span></span>';
   }
+  function iconSvg(kind) {
+    var common = 'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
+    var paths = {
+      knight: '<path d="M8 20h9M7 17h11l-1-6-4-2 1-4-3 1-3 4v7z"/><path d="M9 10l3-2"/>',
+      bolt: '<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',
+      play: '<path d="M8 5l11 7-11 7z"/>',
+      chip: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+      speed: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>',
+      brain: '<path d="M9 5a3 3 0 0 0-3 3v1a3 3 0 0 0 0 6 3 3 0 0 0 3 3M15 5a3 3 0 0 1 3 3v1a3 3 0 0 1 0 6 3 3 0 0 1-3 3M9 5v13M15 5v13M9 9h6M9 15h6"/>',
+      loop: '<path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2-5"/>',
+      stack: '<path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 17l8 4 8-4"/>',
+      shield: '<path d="M12 3l8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6z"/><path d="M9 12l2 2 4-5"/>',
+      clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      chart: '<path d="M4 19V5M4 19h16"/><path d="M7 15l4-4 3 2 5-6"/>',
+      book: '<path d="M4 5a3 3 0 0 1 3-2h5v16H7a3 3 0 0 0-3 2zM20 5a3 3 0 0 0-3-2h-5v16h5a3 3 0 0 1 3 2z"/>'
+    };
+    return '<svg ' + common + ' aria-hidden="true">' + (paths[kind] || paths.chip) + '</svg>';
+  }
+  function featureRowHtml(icon, label, on, color) {
+    var active = on ? (color || '#69f0ae') : '#8b949e';
+    return '<span style="display:flex;align-items:center;gap:8px;min-width:0;color:' + active + '">' +
+      '<span style="display:inline-flex;width:18px;height:18px">' + iconSvg(icon) + '</span>' +
+      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + label + '</span>' +
+      '</span>' +
+      '<span style="display:flex;align-items:center;color:' + active + '">' + switchHtml(on) +
+      '<span style="font-size:11px">' + (on ? 'ON' : 'OFF') + '</span></span>';
+  }
   function render() {
     if (!state.panel) return;
     var top = state.panel.querySelector('#cekakTop');
@@ -380,32 +551,123 @@
     // pakai state lokal (langsung diset UI) ATAU flag AP — supaya LOADING tetap
     // kelihatan walau engine jalan di main-thread (worker WASM gagal).
     var thinking = state.on ? !!(state.thinking || (stNow && stNow.thinking)) : false;
-    var status = '<span style="color:#69f0ae">♞</span> CEKAK V2' + switchHtml(state.on) +
+    var status = '<span style="display:inline-flex;align-items:center;gap:6px;color:#69f0ae">' +
+      iconSvg('knight') + '<span>CEKAK V2</span></span>' + switchHtml(state.on) +
       (thinking
         ? '<span style="color:#ffd54f">LOADING' + '.'.repeat((state.dots = ((state.dots || 0) + 1) % 4) + 1) + '</span>'
         : (state.on ? '<span style="background:#69f0ae;color:#000;border-radius:4px;padding:0 6px">ON</span>' : '<span style="color:#888">OFF</span>'));
     if (status !== state.lastStatus) { state.lastStatus = status; top.innerHTML = status; }
 
     var bulletRow = state.panel.querySelector('#cekakBullet');
-    bulletRow.innerHTML = '<span style="color:' + (state.bullet ? '#ffd54f' : '#ff8a80') + '">BULLET 1+0</span>' +
-      switchHtml(state.bullet) + (state.bullet ? '<span style="color:#ffd54f">ON</span>' : '<span style="color:#888">OFF</span>');
+    bulletRow.innerHTML = featureRowHtml('bolt', 'BULLET 1+0', state.bullet, '#ffd54f');
 
     var autoRow = state.panel.querySelector('#cekakAuto');
-    autoRow.innerHTML = '<span style="color:#ff8a80">AUTO PLAY</span>' + switchHtml(state.auto) +
-      (state.auto ? '<span style="color:#69f0ae">ON</span>' : '<span style="color:#888">OFF</span>');
+    autoRow.innerHTML = featureRowHtml('play', 'AUTO PLAY', state.auto, '#69f0ae');
+
+    var intelligenceRow = state.panel.querySelector('#cekakIntelligence');
+    if (intelligenceRow) {
+      var normalActive = state.autoIntelligence === 'normal';
+      intelligenceRow.innerHTML =
+        '<span style="display:flex;align-items:center;gap:8px;color:#69f0ae">' +
+          '<span style="display:inline-flex;width:18px;height:18px">' + iconSvg('brain') + '</span>' +
+          '<span>AUTO INTELLIGENCE</span></span>' +
+        '<span style="display:flex;gap:5px">' +
+          '<button type="button" data-intelligence="normal" style="padding:4px 7px;border-radius:6px;' +
+            'border:1px solid #69f0ae;cursor:pointer;font:bold 10px monospace;' +
+            'background:' + (normalActive ? '#69f0ae' : 'transparent') + ';color:' +
+            (normalActive ? '#111' : '#69f0ae') + '">NORMAL</button>' +
+          '<button type="button" data-intelligence="super" style="padding:4px 7px;border-radius:6px;' +
+            'border:1px solid #ffd54f;cursor:pointer;font:bold 10px monospace;' +
+            'background:' + (!normalActive ? '#ffd54f' : 'transparent') + ';color:' +
+            (!normalActive ? '#111' : '#ffd54f') + '">SUPER SMART</button>' +
+        '</span>';
+    }
+
+    var liveRow = state.panel.querySelector('#cekakLiveStatus');
+    if (liveRow) {
+      liveRow.innerHTML = featureRowHtml('chart', 'LIVE STATUS', state.liveStatus, '#69f0ae');
+    }
+
+    var randomRow = state.panel.querySelector('#cekakRandomSpeed');
+    if (randomRow) {
+      randomRow.innerHTML = featureRowHtml('speed', 'RANDOM SPEED', state.randomSpeed, '#69f0ae');
+    }
+
+    var smartRow = state.panel.querySelector('#cekakSmart');
+    if (smartRow) {
+      smartRow.innerHTML = featureRowHtml('brain', 'SMART PICK', state.smart, '#69f0ae');
+    }
+
+    var rearmRow = state.panel.querySelector('#cekakAutoRearm');
+    if (rearmRow) {
+      rearmRow.innerHTML = featureRowHtml('loop', 'AUTO REARM', state.autoRearm, '#69f0ae');
+    }
+
+    var top3Row = state.panel.querySelector('#cekakTop3');
+    if (top3Row) {
+      top3Row.innerHTML = featureRowHtml('stack', 'TOP 3 SUGGESTIONS', state.top3, '#69f0ae');
+    }
+
+    var guardRow = state.panel.querySelector('#cekakClockGuard');
+    if (guardRow) {
+      guardRow.innerHTML = featureRowHtml('clock', 'CLOCK GUARD', state.clockGuard, '#69f0ae');
+    }
+
+    var delayRow = state.panel.querySelector('#cekakHumanDelay');
+    if (delayRow) {
+      delayRow.innerHTML = featureRowHtml('clock', 'HUMAN DELAY', state.humanDelay, '#69f0ae');
+    }
+
+    var scoreRow = state.panel.querySelector('#cekakShowScore');
+    if (scoreRow) {
+      scoreRow.innerHTML = featureRowHtml('chart', 'SHOW SCORE', state.showScore, '#69f0ae');
+    }
+
+    var blunderRow = state.panel.querySelector('#cekakBlunderGuard');
+    if (blunderRow) {
+      blunderRow.innerHTML = featureRowHtml('shield', 'BLUNDER GUARD', state.blunderGuard, '#69f0ae');
+    }
+
+    var bookRow = state.panel.querySelector('#cekakOpeningBook');
+    if (bookRow) {
+      bookRow.innerHTML = featureRowHtml('book', 'OPENING BOOK', state.openingBook, '#69f0ae');
+    }
+
+    var endgameRow = state.panel.querySelector('#cekakEndgameBoost');
+    if (endgameRow) {
+      endgameRow.innerHTML = featureRowHtml('brain', 'ENDGAME BOOST', state.endgameBoost, '#69f0ae');
+    }
 
     // USE ENGINE V2: pajangan saja — otomatis ON saat CEKAK hidup, tidak bisa
     // dimatikan (tidak ada handler klik).
     var v2Row = state.panel.querySelector('#cekakEngineV2');
     if (v2Row) {
-      v2Row.innerHTML = '<span style="color:#69f0ae">USE ENGINE V2</span>' + switchHtml(state.on) +
-        (state.on ? '<span style="color:#69f0ae">ON</span>' : '<span style="color:#888">OFF</span>') +
-        '<span style="color:#666;font-size:10px"> [LOCK]</span>';
+      v2Row.innerHTML = featureRowHtml('chip', 'USE ENGINE V2 [LOCK]', state.on, '#69f0ae');
     }
 
     // Baris debug d/nodes/nps sengaja tidak dirender ke DOM.
     var msgEl = state.panel.querySelector('#cekakMsg');
     if (msgEl) msgEl.textContent = armMsg || '';
+    var summary = state.panel.querySelector('#cekakStatusSummary');
+    if (summary) {
+      summary.style.display = state.liveStatus ? 'block' : 'none';
+      if (state.liveStatus) {
+        var board = stNow && stNow.board;
+        var clock = board && board.clockMs != null ? Math.max(0, Math.round(board.clockMs / 1000)) : null;
+        var clockTxt = clock == null ? '--' : (clock >= 60 ? Math.floor(clock / 60) + ':' +
+          String(clock % 60).padStart(2, '0') : clock + 's');
+        var engine = stNow && stNow.engine ? stNow.engine.replace(/ \(worker\)/, '') : 'WAIT';
+        summary.innerHTML =
+          '<span style="color:#69f0ae">ENGINE</span> ' + engine +
+          '<span style="color:#4d5962"> • </span>' +
+          '<span style="color:#ffd54f">CLOCK</span> ' + clockTxt +
+          '<span style="color:#4d5962"> • </span>' +
+          '<span style="color:#69f0ae">MOVES</span> ' + (stNow ? stNow.moves : 0) +
+          '<span style="color:#4d5962"> • </span>' +
+          '<span style="color:' + (stNow && stNow.thinking ? '#ffd54f' : '#8b949e') + '">' +
+          (stNow && stNow.thinking ? 'THINKING' : 'IDLE') + '</span>';
+      }
+    }
     var sv = state.panel.querySelector('#cekakSpeedVal');
     if (state.bullet) {
       sv.textContent = 'FAST'; // tanpa countdown
@@ -433,7 +695,8 @@
       var html = '';
       if (state.on && state.moves && state.moves.length) {
         for (var mi = 0; mi < state.moves.length && mi < 3; mi++) {
-          var sc = (state.moveScores && state.moveScores[mi] != null) ? ' (' + state.moveScores[mi] + ')' : '';
+          var sc = state.showScore && state.moveScores && state.moveScores[mi] != null
+            ? ' (' + state.moveScores[mi] + ')' : '';
           html += '<div><span style="color:' + rankColsTxt[mi] + ';font-weight:bold">' + (mi + 1) + '.</span> ' +
             '<span style="color:#eee">' + state.moves[mi] + '</span>' +
             '<span style="color:#888">' + sc + '</span></div>';
@@ -526,7 +789,7 @@
     if (state.panel) return;
     var d = document.createElement('div');
     d.id = 'cekakPCPanel';
-    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:rgba(17,17,17,0.94);color:#69f0ae;font:bold 15px/1.45 monospace;padding:10px 14px;width:238px;max-width:238px;box-sizing:border-box;border-radius:10px;border:2px solid #69f0ae;user-select:none;box-shadow:0 3px 16px rgba(0,0,0,0.6)';
+    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:320px;max-width:320px;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13)';
     d.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
         '<div id="cekakTop" style="cursor:pointer;font-size:16px"></div>' +
@@ -537,15 +800,31 @@
       '</div>' +
       '<div id="cekakBody">' +
         '<div id="cekakMsg" style="font-size:11px;color:#ffd54f;margin-top:4px"></div>' +
-        '<div id="cekakBullet" style="cursor:pointer;font-size:15px;margin-top:8px"></div>' +
-        '<div id="cekakAuto" style="cursor:pointer;font-size:15px;margin-top:8px"></div>' +
-        '<div id="cekakEngineV2" style="font-size:15px;margin-top:8px;cursor:default"></div>' +
-        '<div style="margin-top:8px;display:flex;align-items:center;gap:8px">' +
+        '<div id="cekakStatusSummary" style="display:none;margin-top:6px;padding:6px 8px;border-radius:7px;background:rgba(105,240,174,.055);border:1px solid rgba(105,240,174,.13);font-size:10px;line-height:1.5"></div>' +
+        '<div style="margin-top:10px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">CORE</div>' +
+        '<div id="cekakBullet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakAuto" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakIntelligence" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 4px;border-radius:7px"></div>' +
+        '<div id="cekakLiveStatus" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div style="margin-top:8px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ENGINE</div>' +
+        '<div id="cekakEngineV2" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:default"></div>' +
+        '<div id="cekakRandomSpeed" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakSmart" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakBlunderGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakOpeningBook" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakEndgameBoost" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div style="margin-top:8px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">TIMING</div>' +
+        '<div id="cekakAutoRearm" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakTop3" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakClockGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakHumanDelay" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div id="cekakShowScore" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;padding:8px;border:1px solid rgba(255,213,79,.18);border-radius:8px;background:rgba(255,213,79,.035)">' +
           '<span style="color:#ffd54f;font-size:14px">SPEED</span>' +
           '<input id="cekakSpeed" type="range" min="' + MIN_SPEED + '" max="' + MAX_SPEED + '" step="' + SPEED_STEP + '" value="8" style="width:140px;accent-color:#69f0ae;cursor:pointer">' +
           '<span id="cekakSpeedVal" style="color:#ffd54f;font-size:14px">3s</span>' +
         '</div>' +
-        '<div style="margin-top:10px">' +
+        '<div style="margin-top:10px;padding:8px;border:1px solid rgba(105,240,174,.16);border-radius:9px;background:rgba(105,240,174,.025)">' +
           '<span style="color:#ffd54f;font-size:14px">SUGGESTION STYLE</span>' +
           '<div id="cekakOverlayBtns" style="display:flex;gap:5px;margin-top:5px"></div>' +
           '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">' +
@@ -574,6 +853,43 @@
     d.querySelector('#cekakAuto').addEventListener('click', function () {
       toggleAuto();
     });
+    d.querySelector('#cekakIntelligence').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-intelligence]') : null;
+      if (btn) setAutoIntelligence(btn.getAttribute('data-intelligence'));
+    });
+    d.querySelector('#cekakLiveStatus').addEventListener('click', function () {
+      toggleLiveStatus();
+    });
+    d.querySelector('#cekakRandomSpeed').addEventListener('click', function () {
+      toggleRandomSpeed();
+    });
+    d.querySelector('#cekakSmart').addEventListener('click', function () {
+      toggleSmart();
+    });
+    d.querySelector('#cekakAutoRearm').addEventListener('click', function () {
+      toggleAutoRearm();
+    });
+    d.querySelector('#cekakTop3').addEventListener('click', function () {
+      toggleTop3();
+    });
+    d.querySelector('#cekakClockGuard').addEventListener('click', function () {
+      toggleClockGuard();
+    });
+    d.querySelector('#cekakHumanDelay').addEventListener('click', function () {
+      toggleHumanDelay();
+    });
+    d.querySelector('#cekakShowScore').addEventListener('click', function () {
+      toggleShowScore();
+    });
+    d.querySelector('#cekakBlunderGuard').addEventListener('click', function () {
+      toggleBlunderGuard();
+    });
+    d.querySelector('#cekakOpeningBook').addEventListener('click', function () {
+      toggleOpeningBook();
+    });
+    d.querySelector('#cekakEndgameBoost').addEventListener('click', function () {
+      toggleEndgameBoost();
+    });
     var slider = d.querySelector('#cekakSpeed');
     slider.value = String(state.movetime / 1000);
     slider.addEventListener('input', function () {
@@ -581,7 +897,7 @@
       state.movetime = Math.round(parseFloat(slider.value) * 1000);
       render();
     });
-    // ===== gaya overlay saran: ikon visual KOTAK / DOT / PANAH / DOT+PANAH + kecerahan =====
+    // ===== gaya overlay saran: ikon visual + kecerahan =====
     var overlayStyles = [
       ['box', 'Box',
         '<svg viewBox="0 0 28 20" width="26" height="18"><rect x="3" y="3" width="10" height="14" fill="none" stroke="#00ff88" stroke-width="2.5" rx="2"/><rect x="15" y="3" width="10" height="14" fill="none" stroke="#ffe660" stroke-width="2.5" rx="2"/></svg>'],
@@ -590,7 +906,11 @@
       ['arrow', 'Arrow',
         '<svg viewBox="0 0 28 20" width="26" height="18"><line x1="5" y1="15" x2="19" y2="6" stroke="#b6ff00" stroke-width="2.5" stroke-linecap="round"/><polygon points="24,3 16.5,4.5 22.5,10.5" fill="#b6ff00" stroke="#00391f" stroke-width="1"/></svg>'],
       ['dotarrow', 'Dot + Arrow',
-        '<svg viewBox="0 0 28 20" width="26" height="18"><line x1="9" y1="12" x2="18" y2="7" stroke="#b6ff00" stroke-width="2.5" stroke-linecap="round"/><polygon points="23,4 16,5 21,10" fill="#b6ff00" stroke="#00391f" stroke-width="1"/><circle cx="6" cy="14" r="2.4" fill="#00ff88" stroke="#00391f" stroke-width="1.2"/><circle cx="22" cy="5" r="2.6" fill="#00ff88" stroke="#00391f" stroke-width="1.2"/></svg>']
+        '<svg viewBox="0 0 28 20" width="26" height="18"><line x1="9" y1="12" x2="18" y2="7" stroke="#b6ff00" stroke-width="2.5" stroke-linecap="round"/><polygon points="23,4 16,5 21,10" fill="#b6ff00" stroke="#00391f" stroke-width="1"/><circle cx="6" cy="14" r="2.4" fill="#00ff88" stroke="#00391f" stroke-width="1.2"/><circle cx="22" cy="5" r="2.6" fill="#00ff88" stroke="#00391f" stroke-width="1.2"/></svg>'],
+      ['boxdot', 'Box + Dot',
+        '<svg viewBox="0 0 28 20" width="26" height="18"><rect x="2" y="3" width="11" height="14" fill="none" stroke="#00ff88" stroke-width="2" rx="2"/><rect x="15" y="3" width="11" height="14" fill="none" stroke="#ffe660" stroke-width="2" rx="2"/><circle cx="7.5" cy="10" r="2" fill="#00ff88"/><circle cx="20.5" cy="10" r="2" fill="#ffe660"/></svg>'],
+      ['boxarrow', 'Box + Arrow',
+        '<svg viewBox="0 0 28 20" width="26" height="18"><rect x="2" y="3" width="8" height="14" fill="none" stroke="#00ff88" stroke-width="2" rx="2"/><rect x="18" y="3" width="8" height="14" fill="none" stroke="#ffe660" stroke-width="2" rx="2"/><line x1="10" y1="13" x2="18" y2="7" stroke="#b6ff00" stroke-width="2"/><polygon points="22,4 17,5 20,9" fill="#b6ff00"/></svg>']
     ];
     var obox = d.querySelector('#cekakOverlayBtns');
     overlayStyles.forEach(function (pair) {
@@ -647,6 +967,18 @@
     }
     else if (c === 'start') { state.on = true; syncAuto(); }
     else if (c === 'toggle-auto') toggleAuto();
+    else if (c === 'set-intelligence') setAutoIntelligence(d.value);
+    else if (c === 'toggle-random-speed') toggleRandomSpeed();
+    else if (c === 'toggle-smart') toggleSmart();
+    else if (c === 'toggle-auto-rearm') toggleAutoRearm();
+    else if (c === 'toggle-top3') toggleTop3();
+    else if (c === 'toggle-clock-guard') toggleClockGuard();
+    else if (c === 'toggle-human-delay') toggleHumanDelay();
+    else if (c === 'toggle-show-score') toggleShowScore();
+    else if (c === 'toggle-blunder-guard') toggleBlunderGuard();
+    else if (c === 'toggle-opening-book') toggleOpeningBook();
+    else if (c === 'toggle-endgame-boost') toggleEndgameBoost();
+    else if (c === 'toggle-live-status') toggleLiveStatus();
     else if (c === 'toggle-bullet') {
       state.bullet = !state.bullet;
       if (state.bullet) { state.on = true; }
@@ -687,7 +1019,7 @@
       if (st && st.board && st.board.over && !state._counted) {
         state._counted = true;
         gamesThisSession++;
-        state._needRearm = true;
+        state._needRearm = state.autoRearm;
         // Bersihkan saran lama: jangan gambar overlay di atas dialog akhir game.
         state.move = null; state.moves = []; state.moveScores = [];
         hideBoxes();
@@ -696,7 +1028,7 @@
         state._counted = false;
       }
       // Game baru jalan -> arm ulang otomatis kalau user masih mau AUTO.
-      if (state._needRearm && st && st.board && !st.board.over && st.board.mode === 'playing') {
+      if (state.autoRearm && state._needRearm && st && st.board && !st.board.over && st.board.mode === 'playing') {
         state._needRearm = false;
         if (state.on && state.auto) syncAuto();
       }
@@ -761,7 +1093,8 @@
               if (myGen !== hintGen) return;
               hintGen++; hintBusy = false; hintFen = ''; state.thinking = false; render();
             }, state.bullet ? 4000 : budget + 10000);
-            AP.think(f, budget, 0, state.bullet).then(function (r) {
+            AP.think(f, budget, 0, state.bullet, state.smart,
+              state.blunderGuard, state.openingBook, state.autoIntelligence).then(function (r) {
               clearTimeout(tmo);
               // tolak hasil dari search lama (game baru / CEKAK dimatikan saat mikir)
               if (myGen !== hintGen) return;
@@ -771,10 +1104,11 @@
                 // Saran-3: ambil 3 kandidat teratas (urut skor engine)
                 var cands = (r.candidates || []).filter(function (c) { return c && c.move; });
                 if (cands.length) {
-                  state.moves = cands.slice(0, 3).map(function (c) {
+                  var limit = state.top3 ? 3 : 1;
+                  state.moves = cands.slice(0, limit).map(function (c) {
                     return c.move.from + c.move.to + (c.move.promo || '');
                   });
-                  state.moveScores = cands.slice(0, 3).map(function (c) { return c.score; });
+                  state.moveScores = cands.slice(0, limit).map(function (c) { return c.score; });
                 } else {
                   state.moves = [(typeof r.move === 'string') ? r.move : (r.move.from + r.move.to + (r.move.promo || ''))];
                   state.moveScores = [r.score];
