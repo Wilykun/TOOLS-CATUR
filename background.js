@@ -1,5 +1,5 @@
 ﻿// Inject engine ke MAIN world lewat extension API (lolos CSP chess.com).
-// Tidak ada panel di halaman: kontrol lewat keyboard command / popup.
+// Panel UI disuntikkan ke MAIN world; content.js hanya menjadi bridge status.
 // Satu handle random per load: window[window.__bkey] = { AP, UI, MiniEngine, wasmBytes }.
 
 var injecting = {};
@@ -72,14 +72,18 @@ async function ensureInjected(tabId) {
   return injecting[tabId];
 }
 
-// Nomor 4 sengaja tidak diubah: auto-inject tetap berlaku untuk semua URL chess.com.
-chrome.tabs.onUpdated.addListener(function (tabId, info) {
-  if (info.status === 'complete') {
-    chrome.tabs.get(tabId, function (tab) {
-      if (tab && tab.url && tab.url.indexOf('chess.com') !== -1) {
-        ensureInjected(tabId).catch(function () {});
-      }
-    });
+function isChessTab(tab) {
+  try {
+    var u = new URL(tab.url);
+    return u.hostname === 'chess.com' || u.hostname.endsWith('.chess.com');
+  } catch (e) {
+    return false;
+  }
+}
+
+chrome.tabs.onUpdated.addListener(function (tabId, info, tab) {
+  if (info.status === 'complete' && isChessTab(tab)) {
+    ensureInjected(tabId).catch(function () {});
   }
 });
 

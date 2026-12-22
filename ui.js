@@ -34,6 +34,9 @@
     overlayOpacity: 1.0,     // 0.01..1.0 kecerahan overlay saran
     panelCategory: 'all',
     panelSearch: '',
+    panelPos: null,
+    fabMoved: false,
+    panelDragCleanup: null,
     panel: null, svg: null, boxFrom: null, boxTo: null, fab: null,
     hidden: false, hideSpot: null,
     moves: [],   // saran-3: daftar langkah saran (maks 3, urut skor)
@@ -77,6 +80,10 @@
     if (isFinite(_mv) && _mv >= MIN_SPEED * 1000 && _mv <= MAX_SPEED * 1000) {
       state.movetime = _mv;
     }
+  } catch (e) {}
+  try {
+    var _pp = JSON.parse(localStorage.getItem('cekak.panelPos') || 'null');
+    if (_pp && isFinite(_pp.left) && isFinite(_pp.top)) state.panelPos = _pp;
   } catch (e) {}
   function saveOverlayPrefs() {
     try {
@@ -798,6 +805,8 @@
     state.minimized = v;
     var fab = document.getElementById('cekakPCFab');
     if (fab && v && state.panel) {
+      savePanelPosition();
+      state.fabMoved = false;
       // baca posisi SELBELUM panel disembunyikan (display:none -> rect 0,0 = kiri)
       var r = state.panel.getBoundingClientRect();
       fab.style.left = Math.max(0, Math.min(innerWidth - 48, r.left)) + 'px';
@@ -807,7 +816,8 @@
     }
     if (state.panel) state.panel.style.display = v ? 'none' : '';
     if (!v) {
-      positionPanelNearFab();
+      if (state.fabMoved) positionPanelNearFab();
+      else restorePanelPosition();
       render();
     }
     if (fab) fab.style.display = v ? 'flex' : 'none';
@@ -827,6 +837,97 @@
     panel.style.left = left + 'px';
     panel.style.top = top + 'px';
     panel.style.right = 'auto';
+  }
+
+  function clampPanelPosition(pos) {
+    var panel = state.panel;
+    if (!panel) return pos;
+    var pw = panel.offsetWidth || 430;
+    var ph = panel.offsetHeight || 720;
+    var margin = 14;
+    var maxLeft = Math.max(margin, innerWidth - pw - margin);
+    var maxTop = Math.max(margin, innerHeight - ph - margin);
+    return {
+      left: Math.max(margin, Math.min(maxLeft, Number(pos.left))),
+      top: Math.max(margin, Math.min(maxTop, Number(pos.top)))
+    };
+  }
+
+  function applyPanelPosition(pos) {
+    if (!state.panel || !pos) return;
+    var clamped = clampPanelPosition(pos);
+    state.panel.style.left = clamped.left + 'px';
+    state.panel.style.top = clamped.top + 'px';
+    state.panel.style.right = 'auto';
+    state.panel.style.bottom = 'auto';
+  }
+
+  function savePanelPosition() {
+    if (!state.panel) return;
+    var r = state.panel.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    state.panelPos = clampPanelPosition({ left: r.left, top: r.top });
+    try { localStorage.setItem('cekak.panelPos', JSON.stringify(state.panelPos)); } catch (e) {}
+  }
+
+  function restorePanelPosition() {
+    if (!state.panel) return;
+    if (state.panelPos) applyPanelPosition(state.panelPos);
+  }
+
+  function setupPanelDrag(panel) {
+    var handle = panel.querySelector('#cekakDragHandle');
+    if (!handle) return;
+    var dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    function isControl(target) {
+      return !!(target && target.closest &&
+        target.closest('#cekakHide,#cekakMin'));
+    }
+    function down(e) {
+      if (isControl(e.target) || state.minimized || state.hidden) return;
+      var t = e.touches ? e.touches[0] : e;
+      dragging = true; moved = false;
+      sx = t.clientX; sy = t.clientY;
+      var r = panel.getBoundingClientRect();
+      ox = r.left; oy = r.top;
+      handle.style.cursor = 'grabbing';
+      if (e.cancelable) e.preventDefault();
+    }
+    function move(e) {
+      if (!dragging) return;
+      var t = e.touches ? e.touches[0] : e;
+      var dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      applyPanelPosition({ left: ox + dx, top: oy + dy });
+      if (e.cancelable) e.preventDefault();
+    }
+    function up() {
+      if (!dragging) return;
+      dragging = false;
+      handle.style.cursor = 'move';
+      if (moved) {
+        state._suppressTopClick = true;
+        savePanelPosition();
+        setTimeout(function () { state._suppressTopClick = false; }, 0);
+      }
+    }
+    function resize() { restorePanelPosition(); }
+    handle.addEventListener('mousedown', down);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    handle.addEventListener('touchstart', down, { passive: false });
+    window.addEventListener('touchmove', move, { passive: false });
+    window.addEventListener('touchend', up);
+    window.addEventListener('resize', resize);
+    state.panelDragCleanup = function () {
+      handle.removeEventListener('mousedown', down);
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      handle.removeEventListener('touchstart', down);
+      window.removeEventListener('touchmove', move);
+      window.removeEventListener('touchend', up);
+      window.removeEventListener('resize', resize);
+    };
   }
 
   function setupFab() {
@@ -850,6 +951,7 @@
       var t = e.touches ? e.touches[0] : e;
       var dx = t.clientX - sx, dy = t.clientY - sy;
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      state.fabMoved = moved;
       fab.style.left = Math.max(0, Math.min(innerWidth - 48, ox + dx)) + 'px';
       fab.style.top = Math.max(0, Math.min(innerHeight - 48, oy + dy)) + 'px';
       fab.style.right = 'auto';
@@ -880,11 +982,11 @@
         '@keyframes cekakBreathe{0%,100%{opacity:.55}50%{opacity:1}}' +
         '.cekak-spinner{width:12px;height:12px;border:2px solid rgba(255,213,79,.25);border-top-color:#ffd54f;border-radius:50%;animation:cekakSpin .8s linear infinite;will-change:transform}' +
         '.cekak-thinking{animation:cekakBreathe 1.2s ease-in-out infinite}' +
-        '.cekak-panel::-webkit-scrollbar{width:8px}.cekak-panel::-webkit-scrollbar-track{background:rgba(255,255,255,.03);border-radius:8px}.cekak-panel::-webkit-scrollbar-thumb{background:rgba(105,240,174,.45);border-radius:8px}' +
+        '.cekak-panel{scrollbar-width:thin;scrollbar-color:rgba(105,240,174,.75) rgba(255,255,255,.04);overscroll-behavior:contain}.cekak-panel::-webkit-scrollbar{width:10px}.cekak-panel::-webkit-scrollbar-track{background:rgba(255,255,255,.04);border-radius:8px}.cekak-panel::-webkit-scrollbar-thumb{background:rgba(105,240,174,.75);border:2px solid transparent;background-clip:padding-box;border-radius:8px}' +
         '.cekak-grid{display:flex!important;flex-direction:column}.cekak-grid>*{min-width:0;width:100%;box-sizing:border-box}.cekak-advanced{display:grid;grid-template-columns:minmax(0,1fr)!important}.cekak-advanced>*{min-width:0}' +
         '.cekak-category-btn.active{background:#69f0ae!important;color:#111!important}.cekak-search{outline:none}.cekak-search:focus{border-color:#69f0ae!important;box-shadow:0 0 0 2px rgba(105,240,174,.12)}' +
       '</style>' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
+      '<div id="cekakDragHandle" title="Geser panel" style="display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:move;touch-action:none">' +
         '<div id="cekakTop" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:16px"></div>' +
         '<div style="display:flex;align-items:center;gap:2px">' +
           '<div id="cekakHide" title="Hide panel (click the top-right corner spot to show again)" style="cursor:pointer;font-size:10px;color:#69f0ae;padding:0 4px">HIDE</div>' +
@@ -949,8 +1051,16 @@
       '</div>';
     document.body.appendChild(d);
     state.panel = d;
+    restorePanelPosition();
+    setupPanelDrag(d);
 
-    d.querySelector('#cekakTop').addEventListener('click', function () { toggleCekak(); });
+    d.querySelector('#cekakTop').addEventListener('click', function () {
+      if (state._suppressTopClick) {
+        state._suppressTopClick = false;
+        return;
+      }
+      toggleCekak();
+    });
     d.querySelector('#cekakHide').addEventListener('click', function (e) { e.stopPropagation(); hidePanel(); });
     d.querySelector('#cekakMin').addEventListener('click', function (e) { e.stopPropagation(); setMinimized(true); });
     d.querySelector('#cekakBullet').addEventListener('click', function () {
@@ -1078,6 +1188,10 @@
   }
 
   function destroyPanel() {
+    if (state.panelDragCleanup) {
+      state.panelDragCleanup();
+      state.panelDragCleanup = null;
+    }
     if (state.panel) { state.panel.remove(); state.panel = null; }
     if (state.fab) { state.fab.remove(); state.fab = null; }
     if (state.svg) { state.svg.remove(); state.svg = null; }
