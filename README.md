@@ -22,8 +22,16 @@ AUTO PLAY tidak dibatasi jumlah game atau cooldown. Semua global halaman memakai
 ## Pasang (Chrome / Edge / Brave)
 1. Buka `chrome://extensions` (atau `edge://extensions`)
 2. Aktifkan **Developer mode** (pojok kanan atas)
-3. Klik **Load unpacked** → pilih folder `windows\extension` ini
-4. Ikon ♞ muncul di toolbar
+3. Klik **Load unpacked**
+4. Pilih folder **root repo** `TOOLS-CATUR-main` — folder yang langsung
+   berisi `manifest.json`, `background.js`, dan `miniwasm.wasm`
+5. Jangan pilih file ZIP atau folder induk yang berisi `TOOLS-CATUR-main`
+6. Ikon ♞ muncul di toolbar
+
+Jika Chrome menampilkan **Manifest file is missing or unreadable**, pastikan
+`manifest.json` ada langsung di dalam folder yang dipilih. Kalau Anda
+mengunduh ZIP dari GitHub, ekstrak dulu ZIP-nya lalu pilih folder hasil ekstrak
+yang berisi `manifest.json`.
 
 ## Pakai
 1. Buka game **bot** chess.com (contoh: Play vs Bot)
