@@ -757,10 +757,31 @@
       var r = state.panel.getBoundingClientRect();
       fab.style.left = Math.max(0, Math.min(innerWidth - 48, r.left)) + 'px';
       fab.style.top = Math.max(0, Math.min(innerHeight - 48, r.top)) + 'px';
+      fab.style.right = 'auto';
+      fab.style.bottom = 'auto';
     }
     if (state.panel) state.panel.style.display = v ? 'none' : '';
+    if (!v) {
+      positionPanelNearFab();
+      render();
+    }
     if (fab) fab.style.display = v ? 'flex' : 'none';
-    if (!v) render();
+  }
+
+  function positionPanelNearFab() {
+    var panel = state.panel;
+    var fab = document.getElementById('cekakPCFab');
+    if (!panel || !fab || fab.style.display === 'none') return;
+    var pr = panel.getBoundingClientRect();
+    var fr = fab.getBoundingClientRect();
+    var gap = 10;
+    var left = fr.left - pr.width - gap;
+    if (left < 8) left = fr.right + gap;
+    left = Math.max(8, Math.min(innerWidth - pr.width - 8, left));
+    var top = Math.max(8, Math.min(innerHeight - pr.height - 8, fr.top));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+    panel.style.right = 'auto';
   }
 
   function setupFab() {
@@ -805,13 +826,18 @@
     if (state.panel) return;
     var d = document.createElement('div');
     d.id = 'cekakPCPanel';
-    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:760px;max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);overflow-y:auto;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13)';
+    d.className = 'cekak-panel';
+    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:min(760px,calc(100vw - 28px));height:min(360px,calc(100vh - 28px));max-width:calc(100vw - 28px);overflow-y:auto;overflow-x:hidden;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13);scrollbar-gutter:stable';
     d.innerHTML =
       '<style>' +
         '@keyframes cekakSpin{to{transform:rotate(360deg)}}' +
         '@keyframes cekakBreathe{0%,100%{opacity:.55}50%{opacity:1}}' +
         '.cekak-spinner{width:12px;height:12px;border:2px solid rgba(255,213,79,.25);border-top-color:#ffd54f;border-radius:50%;animation:cekakSpin .8s linear infinite;will-change:transform}' +
         '.cekak-thinking{animation:cekakBreathe 1.2s ease-in-out infinite}' +
+        '.cekak-panel::-webkit-scrollbar{width:8px}.cekak-panel::-webkit-scrollbar-track{background:rgba(255,255,255,.03);border-radius:8px}.cekak-panel::-webkit-scrollbar-thumb{background:rgba(105,240,174,.45);border-radius:8px}' +
+        '.cekak-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cekak-grid>*{min-width:0}.cekak-advanced{grid-template-columns:repeat(4,minmax(0,1fr))}.cekak-advanced>*{min-width:0}' +
+        '@media(max-width:900px){.cekak-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cekak-advanced{grid-template-columns:repeat(2,minmax(0,1fr))}}' +
+        '@media(max-width:620px){.cekak-grid,.cekak-advanced{grid-template-columns:minmax(0,1fr)}}' +
       '</style>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
         '<div id="cekakTop" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:16px"></div>' +
@@ -820,7 +846,7 @@
           '<div id="cekakMin" title="Minimize" style="cursor:pointer;font-size:18px;color:#69f0ae;padding:0 6px">−</div>' +
         '</div>' +
       '</div>' +
-      '<div id="cekakBody" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin-top:10px">' +
+      '<div id="cekakBody" class="cekak-grid" style="display:grid;gap:10px 12px;margin-top:10px">' +
         '<div id="cekakMsg" style="grid-column:1 / -1;font-size:11px;color:#ffd54f"></div>' +
         '<div id="cekakStatusSummary" style="display:none;grid-column:1 / -1;padding:6px 8px;border-radius:7px;background:rgba(105,240,174,.055);border:1px solid rgba(105,240,174,.13);font-size:10px;line-height:1.5"></div>' +
         '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
@@ -854,14 +880,17 @@
             '<div id="cekakSuggestList" style="margin-top:6px;font-size:12px;line-height:1.5"></div>' +
           '</div>' +
         '</div>' +
-        '<div id="cekakEngineV2" style="display:none"></div>' +
-        '<div id="cekakRandomSpeed" style="display:none"></div>' +
-        '<div id="cekakAutoRearm" style="display:none"></div>' +
-        '<div id="cekakTop3" style="display:none"></div>' +
-        '<div id="cekakOpeningBook" style="display:none"></div>' +
-        '<div id="cekakEndgameBoost" style="display:none"></div>' +
-        '<div id="cekakHumanDelay" style="display:none"></div>' +
-        '<div id="cekakShowScore" style="display:none"></div>' +
+        '<div class="cekak-advanced" style="grid-column:1 / -1;display:grid;gap:6px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+          '<div style="grid-column:1 / -1;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ADVANCED</div>' +
+          '<div id="cekakEngineV2" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:default"></div>' +
+          '<div id="cekakRandomSpeed" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakAutoRearm" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakTop3" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakOpeningBook" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakEndgameBoost" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakHumanDelay" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakShowScore" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '</div>' +
       '</div>';
     document.body.appendChild(d);
     state.panel = d;
@@ -941,13 +970,14 @@
         '<svg viewBox="0 0 28 20" width="26" height="18"><rect x="2" y="3" width="8" height="14" fill="none" stroke="#00ff88" stroke-width="2" rx="2"/><rect x="18" y="3" width="8" height="14" fill="none" stroke="#ffe660" stroke-width="2" rx="2"/><line x1="10" y1="13" x2="18" y2="7" stroke="#b6ff00" stroke-width="2"/><polygon points="22,4 17,5 20,9" fill="#b6ff00"/></svg>']
     ];
     var obox = d.querySelector('#cekakOverlayBtns');
+    obox.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:5px';
     overlayStyles.forEach(function (pair) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.innerHTML = pair[2];
       btn.title = pair[1];
       btn.setAttribute('data-overlay-style', pair[0]);
-      btn.style.cssText = 'flex:1;height:30px;display:flex;align-items:center;justify-content:center;padding:2px;border-radius:6px;cursor:pointer;border:1px solid #69f0ae;background:transparent;color:#69f0ae';
+      btn.style.cssText = 'min-width:0;height:30px;display:flex;align-items:center;justify-content:center;padding:2px;border-radius:6px;cursor:pointer;border:1px solid #69f0ae;background:transparent;color:#69f0ae';
       btn.addEventListener('click', function () {
         state.overlayStyle = pair[0];
         saveOverlayPrefs();
