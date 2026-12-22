@@ -516,6 +516,12 @@
     return '<span style="display:inline-flex;vertical-align:middle;width:40px;height:20px;border-radius:10px;margin:0 8px;background:' + (on ? '#69f0ae' : '#555') + ';position:relative;transition:background .18s ease">' +
       '<span style="position:absolute;top:3px;left:' + (on ? '22px' : '3px') + ';width:14px;height:14px;border-radius:50%;background:#111;transition:left .18s ease,background .18s ease"></span></span>';
   }
+  function loadingHtml() {
+    return '<span class="cekak-thinking" style="display:inline-flex;align-items:center;gap:6px;color:#ffd54f;margin-left:4px">' +
+      '<span class="cekak-spinner" style="display:inline-block"></span>' +
+      '<span style="font-size:11px;letter-spacing:.7px">THINKING</span>' +
+      '</span>';
+  }
   function renderRow(id, html) {
     if (!state.panel) return;
     var el = state.panel.querySelector('#' + id);
@@ -564,7 +570,7 @@
     var status = '<span style="display:inline-flex;align-items:center;gap:6px;color:#69f0ae">' +
       iconSvg('knight') + '<span>CEKAK V2</span></span>' + switchHtml(state.on) +
       (thinking
-        ? '<span style="color:#ffd54f">LOADING' + '.'.repeat((state.dots = ((state.dots || 0) + 1) % 4) + 1) + '</span>'
+        ? loadingHtml()
         : (state.on ? '<span style="background:#69f0ae;color:#000;border-radius:4px;padding:0 6px">ON</span>' : '<span style="color:#888">OFF</span>'));
     renderRow('cekakTop', status);
 
@@ -801,8 +807,14 @@
     d.id = 'cekakPCPanel';
     d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:760px;max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);overflow-y:auto;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13)';
     d.innerHTML =
+      '<style>' +
+        '@keyframes cekakSpin{to{transform:rotate(360deg)}}' +
+        '@keyframes cekakBreathe{0%,100%{opacity:.55}50%{opacity:1}}' +
+        '.cekak-spinner{width:12px;height:12px;border:2px solid rgba(255,213,79,.25);border-top-color:#ffd54f;border-radius:50%;animation:cekakSpin .8s linear infinite;will-change:transform}' +
+        '.cekak-thinking{animation:cekakBreathe 1.2s ease-in-out infinite}' +
+      '</style>' +
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
-        '<div id="cekakTop" style="cursor:pointer;font-size:16px"></div>' +
+        '<div id="cekakTop" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:16px"></div>' +
         '<div style="display:flex;align-items:center;gap:2px">' +
           '<div id="cekakHide" title="Hide panel (click the top-right corner spot to show again)" style="cursor:pointer;font-size:10px;color:#69f0ae;padding:0 4px">HIDE</div>' +
           '<div id="cekakMin" title="Minimize" style="cursor:pointer;font-size:18px;color:#69f0ae;padding:0 6px">−</div>' +
