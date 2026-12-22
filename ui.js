@@ -99,7 +99,7 @@
   // Keduanya toggle terpisah. AUTO menyala otomatis-start engine, tapi
   // mematikan AUTO tidak mematikan CEKAK (tinggal mode saran).
   function syncAuto() {
-    if (!CTX.AP) return;
+    if (!CTX.AP) { render(); return; }
     AP = CTX.AP;
     if (state.auto && state.on) {
       // Gate sesi/cooldown DIHAPUS (17 Des): keduanya memblokir AUTO diam-diam
@@ -513,8 +513,19 @@
 
   // ===== panel UI =====
   function switchHtml(on) {
-    return '<span style="display:inline-flex;vertical-align:middle;width:40px;height:20px;border-radius:10px;margin:0 8px;background:' + (on ? '#69f0ae' : '#555') + ';position:relative">' +
-      '<span style="position:absolute;top:3px;left:' + (on ? '22px' : '3px') + ';width:14px;height:14px;border-radius:50%;background:#111"></span></span>';
+    return '<span style="display:inline-flex;vertical-align:middle;width:40px;height:20px;border-radius:10px;margin:0 8px;background:' + (on ? '#69f0ae' : '#555') + ';position:relative;transition:background .18s ease">' +
+      '<span style="position:absolute;top:3px;left:' + (on ? '22px' : '3px') + ';width:14px;height:14px;border-radius:50%;background:#111;transition:left .18s ease,background .18s ease"></span></span>';
+  }
+  function renderRow(id, html) {
+    if (!state.panel) return;
+    var el = state.panel.querySelector('#' + id);
+    if (!el) return;
+    var cache = state._rowCache || (state._rowCache = {});
+    var prev = cache[id];
+    if (!prev || prev.el !== el || prev.html !== html) {
+      el.innerHTML = html;
+      cache[id] = { el: el, html: html };
+    }
   }
   function iconSvg(kind) {
     var common = 'viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
@@ -545,7 +556,6 @@
   }
   function render() {
     if (!state.panel) return;
-    var top = state.panel.querySelector('#cekakTop');
     AP = CTX.AP || AP;
     var stNow = AP && AP.status ? AP.status() : null;
     // pakai state lokal (langsung diset UI) ATAU flag AP — supaya LOADING tetap
@@ -556,18 +566,18 @@
       (thinking
         ? '<span style="color:#ffd54f">LOADING' + '.'.repeat((state.dots = ((state.dots || 0) + 1) % 4) + 1) + '</span>'
         : (state.on ? '<span style="background:#69f0ae;color:#000;border-radius:4px;padding:0 6px">ON</span>' : '<span style="color:#888">OFF</span>'));
-    if (status !== state.lastStatus) { state.lastStatus = status; top.innerHTML = status; }
+    renderRow('cekakTop', status);
 
     var bulletRow = state.panel.querySelector('#cekakBullet');
-    bulletRow.innerHTML = featureRowHtml('bolt', 'BULLET 1+0', state.bullet, '#ffd54f');
+    renderRow('cekakBullet', featureRowHtml('bolt', 'BULLET 1+0', state.bullet, '#ffd54f'));
 
     var autoRow = state.panel.querySelector('#cekakAuto');
-    autoRow.innerHTML = featureRowHtml('play', 'AUTO PLAY', state.auto, '#69f0ae');
+    renderRow('cekakAuto', featureRowHtml('play', 'AUTO PLAY', state.auto, '#69f0ae'));
 
     var intelligenceRow = state.panel.querySelector('#cekakIntelligence');
     if (intelligenceRow) {
       var normalActive = state.autoIntelligence === 'normal';
-      intelligenceRow.innerHTML =
+      renderRow('cekakIntelligence',
         '<span style="display:flex;align-items:center;gap:8px;color:#69f0ae">' +
           '<span style="display:inline-flex;width:18px;height:18px">' + iconSvg('brain') + '</span>' +
           '<span>AUTO INTELLIGENCE</span></span>' +
@@ -580,69 +590,69 @@
             'border:1px solid #ffd54f;cursor:pointer;font:bold 10px monospace;' +
             'background:' + (!normalActive ? '#ffd54f' : 'transparent') + ';color:' +
             (!normalActive ? '#111' : '#ffd54f') + '">SUPER SMART</button>' +
-        '</span>';
+        '</span>');
     }
 
     var liveRow = state.panel.querySelector('#cekakLiveStatus');
     if (liveRow) {
-      liveRow.innerHTML = featureRowHtml('chart', 'LIVE STATUS', state.liveStatus, '#69f0ae');
+      renderRow('cekakLiveStatus', featureRowHtml('chart', 'LIVE STATUS', state.liveStatus, '#69f0ae'));
     }
 
     var randomRow = state.panel.querySelector('#cekakRandomSpeed');
     if (randomRow) {
-      randomRow.innerHTML = featureRowHtml('speed', 'RANDOM SPEED', state.randomSpeed, '#69f0ae');
+      renderRow('cekakRandomSpeed', featureRowHtml('speed', 'RANDOM SPEED', state.randomSpeed, '#69f0ae'));
     }
 
     var smartRow = state.panel.querySelector('#cekakSmart');
     if (smartRow) {
-      smartRow.innerHTML = featureRowHtml('brain', 'SMART PICK', state.smart, '#69f0ae');
+      renderRow('cekakSmart', featureRowHtml('brain', 'SMART PICK', state.smart, '#69f0ae'));
     }
 
     var rearmRow = state.panel.querySelector('#cekakAutoRearm');
     if (rearmRow) {
-      rearmRow.innerHTML = featureRowHtml('loop', 'AUTO REARM', state.autoRearm, '#69f0ae');
+      renderRow('cekakAutoRearm', featureRowHtml('loop', 'AUTO REARM', state.autoRearm, '#69f0ae'));
     }
 
     var top3Row = state.panel.querySelector('#cekakTop3');
     if (top3Row) {
-      top3Row.innerHTML = featureRowHtml('stack', 'TOP 3 SUGGESTIONS', state.top3, '#69f0ae');
+      renderRow('cekakTop3', featureRowHtml('stack', 'TOP 3 SUGGESTIONS', state.top3, '#69f0ae'));
     }
 
     var guardRow = state.panel.querySelector('#cekakClockGuard');
     if (guardRow) {
-      guardRow.innerHTML = featureRowHtml('clock', 'CLOCK GUARD', state.clockGuard, '#69f0ae');
+      renderRow('cekakClockGuard', featureRowHtml('clock', 'CLOCK GUARD', state.clockGuard, '#69f0ae'));
     }
 
     var delayRow = state.panel.querySelector('#cekakHumanDelay');
     if (delayRow) {
-      delayRow.innerHTML = featureRowHtml('clock', 'HUMAN DELAY', state.humanDelay, '#69f0ae');
+      renderRow('cekakHumanDelay', featureRowHtml('clock', 'HUMAN DELAY', state.humanDelay, '#69f0ae'));
     }
 
     var scoreRow = state.panel.querySelector('#cekakShowScore');
     if (scoreRow) {
-      scoreRow.innerHTML = featureRowHtml('chart', 'SHOW SCORE', state.showScore, '#69f0ae');
+      renderRow('cekakShowScore', featureRowHtml('chart', 'SHOW SCORE', state.showScore, '#69f0ae'));
     }
 
     var blunderRow = state.panel.querySelector('#cekakBlunderGuard');
     if (blunderRow) {
-      blunderRow.innerHTML = featureRowHtml('shield', 'BLUNDER GUARD', state.blunderGuard, '#69f0ae');
+      renderRow('cekakBlunderGuard', featureRowHtml('shield', 'BLUNDER GUARD', state.blunderGuard, '#69f0ae'));
     }
 
     var bookRow = state.panel.querySelector('#cekakOpeningBook');
     if (bookRow) {
-      bookRow.innerHTML = featureRowHtml('book', 'OPENING BOOK', state.openingBook, '#69f0ae');
+      renderRow('cekakOpeningBook', featureRowHtml('book', 'OPENING BOOK', state.openingBook, '#69f0ae'));
     }
 
     var endgameRow = state.panel.querySelector('#cekakEndgameBoost');
     if (endgameRow) {
-      endgameRow.innerHTML = featureRowHtml('brain', 'ENDGAME BOOST', state.endgameBoost, '#69f0ae');
+      renderRow('cekakEndgameBoost', featureRowHtml('brain', 'ENDGAME BOOST', state.endgameBoost, '#69f0ae'));
     }
 
     // USE ENGINE V2: pajangan saja — otomatis ON saat CEKAK hidup, tidak bisa
     // dimatikan (tidak ada handler klik).
     var v2Row = state.panel.querySelector('#cekakEngineV2');
     if (v2Row) {
-      v2Row.innerHTML = featureRowHtml('chip', 'USE ENGINE V2 [LOCK]', state.on, '#69f0ae');
+      renderRow('cekakEngineV2', featureRowHtml('chip', 'USE ENGINE V2 [LOCK]', state.on, '#69f0ae'));
     }
 
     // Baris debug d/nodes/nps sengaja tidak dirender ke DOM.
@@ -789,7 +799,7 @@
     if (state.panel) return;
     var d = document.createElement('div');
     d.id = 'cekakPCPanel';
-    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:320px;max-width:320px;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13)';
+    d.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:linear-gradient(145deg,rgba(20,28,27,.99),rgba(7,11,11,.99));color:#69f0ae;font:bold 14px/1.45 monospace;padding:14px;width:760px;max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);overflow-y:auto;box-sizing:border-box;border-radius:16px;border:1px solid rgba(105,240,174,.7);user-select:none;box-shadow:0 16px 42px rgba(0,0,0,.68),0 0 22px rgba(105,240,174,.13)';
     d.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
         '<div id="cekakTop" style="cursor:pointer;font-size:16px"></div>' +
@@ -798,42 +808,48 @@
           '<div id="cekakMin" title="Minimize" style="cursor:pointer;font-size:18px;color:#69f0ae;padding:0 6px">−</div>' +
         '</div>' +
       '</div>' +
-      '<div id="cekakBody">' +
-        '<div id="cekakMsg" style="font-size:11px;color:#ffd54f;margin-top:4px"></div>' +
-        '<div id="cekakStatusSummary" style="display:none;margin-top:6px;padding:6px 8px;border-radius:7px;background:rgba(105,240,174,.055);border:1px solid rgba(105,240,174,.13);font-size:10px;line-height:1.5"></div>' +
-        '<div style="margin-top:10px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">CORE</div>' +
-        '<div id="cekakBullet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakAuto" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakIntelligence" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 4px;border-radius:7px"></div>' +
-        '<div id="cekakLiveStatus" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div style="margin-top:8px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ENGINE</div>' +
-        '<div id="cekakEngineV2" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:default"></div>' +
-        '<div id="cekakRandomSpeed" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakSmart" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakBlunderGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakOpeningBook" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakEndgameBoost" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div style="margin-top:8px;padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">TIMING</div>' +
-        '<div id="cekakAutoRearm" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakTop3" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakClockGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakHumanDelay" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div id="cekakShowScore" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
-        '<div style="margin-top:8px;display:flex;align-items:center;gap:8px;padding:8px;border:1px solid rgba(255,213,79,.18);border-radius:8px;background:rgba(255,213,79,.035)">' +
-          '<span style="color:#ffd54f;font-size:14px">SPEED</span>' +
-          '<input id="cekakSpeed" type="range" min="' + MIN_SPEED + '" max="' + MAX_SPEED + '" step="' + SPEED_STEP + '" value="8" style="width:140px;accent-color:#69f0ae;cursor:pointer">' +
-          '<span id="cekakSpeedVal" style="color:#ffd54f;font-size:14px">3s</span>' +
+      '<div id="cekakBody" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;margin-top:10px">' +
+        '<div id="cekakMsg" style="grid-column:1 / -1;font-size:11px;color:#ffd54f"></div>' +
+        '<div id="cekakStatusSummary" style="display:none;grid-column:1 / -1;padding:6px 8px;border-radius:7px;background:rgba(105,240,174,.055);border:1px solid rgba(105,240,174,.13);font-size:10px;line-height:1.5"></div>' +
+        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+          '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">CORE</div>' +
+          '<div id="cekakBullet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakAuto" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakLiveStatus" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
         '</div>' +
-        '<div style="margin-top:10px;padding:8px;border:1px solid rgba(105,240,174,.16);border-radius:9px;background:rgba(105,240,174,.025)">' +
-          '<span style="color:#ffd54f;font-size:14px">SUGGESTION STYLE</span>' +
-          '<div id="cekakOverlayBtns" style="display:flex;gap:5px;margin-top:5px"></div>' +
-          '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">' +
-            '<span style="color:#ffd54f;font-size:12px">BRIGHTNESS</span>' +
-            '<input id="cekakBright" type="range" min="1" max="100" step="1" value="100" style="flex:1;min-width:60px;accent-color:#ffd54f;cursor:pointer">' +
-            '<span id="cekakBrightVal" style="color:#ffd54f;font-size:14px">100%</span>' +
+        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+          '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">ENGINE</div>' +
+          '<div id="cekakIntelligence" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 4px;border-radius:7px"></div>' +
+          '<div id="cekakSmart" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div id="cekakBlunderGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+        '</div>' +
+        '<div style="display:grid;gap:4px;padding:8px;border:1px solid rgba(105,240,174,.14);border-radius:10px;background:rgba(105,240,174,.025)">' +
+          '<div style="padding-bottom:5px;border-bottom:1px solid rgba(105,240,174,.18);color:#8b949e;font-size:10px;letter-spacing:1.4px">TIMING</div>' +
+          '<div id="cekakClockGuard" style="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;padding:3px 4px;border-radius:7px;cursor:pointer"></div>' +
+          '<div style="display:flex;align-items:center;gap:8px;padding:6px 4px">' +
+            '<span style="color:#ffd54f;font-size:14px">SPEED</span>' +
+            '<input id="cekakSpeed" type="range" min="' + MIN_SPEED + '" max="' + MAX_SPEED + '" step="' + SPEED_STEP + '" value="8" style="width:140px;accent-color:#69f0ae;cursor:pointer">' +
+            '<span id="cekakSpeedVal" style="color:#ffd54f;font-size:14px">3s</span>' +
           '</div>' +
-          '<div id="cekakSuggestList" style="margin-top:6px;font-size:12px;line-height:1.5"></div>' +
+          '<div style="padding:6px 4px">' +
+            '<span style="color:#ffd54f;font-size:14px">SUGGESTION STYLE</span>' +
+            '<div id="cekakOverlayBtns" style="display:flex;gap:5px;margin-top:5px"></div>' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-top:6px">' +
+              '<span style="color:#ffd54f;font-size:12px">BRIGHTNESS</span>' +
+              '<input id="cekakBright" type="range" min="1" max="100" step="1" value="100" style="flex:1;min-width:60px;accent-color:#ffd54f;cursor:pointer">' +
+              '<span id="cekakBrightVal" style="color:#ffd54f;font-size:14px">100%</span>' +
+            '</div>' +
+            '<div id="cekakSuggestList" style="margin-top:6px;font-size:12px;line-height:1.5"></div>' +
+          '</div>' +
         '</div>' +
+        '<div id="cekakEngineV2" style="display:none"></div>' +
+        '<div id="cekakRandomSpeed" style="display:none"></div>' +
+        '<div id="cekakAutoRearm" style="display:none"></div>' +
+        '<div id="cekakTop3" style="display:none"></div>' +
+        '<div id="cekakOpeningBook" style="display:none"></div>' +
+        '<div id="cekakEndgameBoost" style="display:none"></div>' +
+        '<div id="cekakHumanDelay" style="display:none"></div>' +
+        '<div id="cekakShowScore" style="display:none"></div>' +
       '</div>';
     document.body.appendChild(d);
     state.panel = d;
