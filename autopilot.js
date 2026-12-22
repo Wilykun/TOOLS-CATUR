@@ -395,7 +395,8 @@ self.onmessage = function (ev) {
       }
       return Math.max(0, Math.min(1, c));
     },
-    budgetMs(base, complexity, bullet, ply, clockMs, randomSpeed, clockGuard, intelligence) {
+    budgetMs(base, complexity, bullet, ply, clockMs, randomSpeed, clockGuard,
+      intelligence, endgameBoost, fen) {
       const z = randomSpeed === false ? 0 : (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
       let v = base * (0.55 + 0.9 * complexity) * Math.exp(z * 0.4);
       if (bullet) {
@@ -405,6 +406,10 @@ self.onmessage = function (ev) {
       }
       else v = Math.max(250, Math.min(Math.max(800, base * 2), v));
       if (intelligence === 'super') v *= 1.18;
+      if (endgameBoost) {
+        const pieces = ((fen || '').split(' ')[0] || '').replace(/[^a-zA-Z]/g, '').length;
+        if (pieces < 10) v *= 1.25;
+      }
       // Cap berbasis sisa waktu nyata: jangan bakar lebih dari 1/12 (bullet) atau
       // 1/8 (normal) sisa jam kita untuk satu langkah.
       if (clockGuard !== false && clockMs != null && clockMs >= 0) {
@@ -569,7 +574,7 @@ self.onmessage = function (ev) {
     try {
       const mt = Policy.budgetMs(S.opts.movetime, Policy.fenComplexity(fen), S.opts.bullet,
         Policy.plyOfFen(fen), st.clockMs, S.opts.randomSpeed, S.opts.clockGuard,
-        S.opts.intelligence);
+        S.opts.intelligence, S.opts.endgameBoost, fen);
       const topN = S.opts.intelligence === 'super' ? 8 : 5;
       const r = await engineBestMove(fen, mt, S.opts.depth || 0, S.opts.policy !== false ? topN : 0);
       mv = r.move;
