@@ -10,6 +10,11 @@ CLOCK GUARD, HUMAN DELAY, SHOW SCORE, SPEED 1–30 detik, serta gaya suggestion)
 Tombol − untuk
 minimize jadi ♞ yang bisa digeser. Tidak ada shortcut keyboard.
 
+Pengaturan toggle, BULLET, dan SPEED disimpan realtime di browser dan tetap
+dipakai setelah halaman di-refresh. AUTO REARM hanya melanjutkan saat game
+berikutnya sudah terbuka/aktif di halaman; tidak mencari atau mengklik lawan
+manusia baru secara otomatis.
+
 AUTO PLAY tidak dibatasi jumlah game atau cooldown. Semua global halaman memakai satu handle acak per load
 (`window[window.__bkey]`), tidak ada `window.AP` / `window.CEKAK_UI` lagi.
 

@@ -71,6 +71,12 @@
     if (_eg === '0' || _eg === '1') state.endgameBoost = _eg === '1';
     var _ls = localStorage.getItem('cekak.liveStatus');
     if (_ls === '0' || _ls === '1') state.liveStatus = _ls === '1';
+    var _bt = localStorage.getItem('cekak.bullet');
+    if (_bt === '0' || _bt === '1') state.bullet = _bt === '1';
+    var _mv = parseInt(localStorage.getItem('cekak.movetime'), 10);
+    if (isFinite(_mv) && _mv >= MIN_SPEED * 1000 && _mv <= MAX_SPEED * 1000) {
+      state.movetime = _mv;
+    }
   } catch (e) {}
   function saveOverlayPrefs() {
     try {
@@ -88,6 +94,8 @@
       localStorage.setItem('cekak.openingBook', state.openingBook ? '1' : '0');
       localStorage.setItem('cekak.endgameBoost', state.endgameBoost ? '1' : '0');
       localStorage.setItem('cekak.liveStatus', state.liveStatus ? '1' : '0');
+      localStorage.setItem('cekak.bullet', state.bullet ? '1' : '0');
+      localStorage.setItem('cekak.movetime', String(state.movetime));
     } catch (e) {}
   }
   CTX.UI = state;
@@ -952,6 +960,7 @@
       if (state.bullet) {
         state.on = true;
       }
+      saveOverlayPrefs();
       invalidateHint();
       syncAuto();
     });
@@ -1018,6 +1027,7 @@
     slider.addEventListener('input', function () {
       if (state.bullet) { slider.value = String(state.movetime / 1000); return; }
       state.movetime = Math.round(parseFloat(slider.value) * 1000);
+      saveOverlayPrefs();
       invalidateHint();
       syncAuto();
       render();
@@ -1109,12 +1119,14 @@
     else if (c === 'toggle-bullet') {
       state.bullet = !state.bullet;
       if (state.bullet) { state.on = true; }
+      saveOverlayPrefs();
       invalidateHint();
       syncAuto();
     }
     else if (c === 'set-movetime') {
       if (!state.bullet) {
         state.movetime = Math.round(parseFloat(d.value) * 1000) || 3000;
+        saveOverlayPrefs();
         invalidateHint();
         syncAuto();
       }
