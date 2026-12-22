@@ -828,6 +828,7 @@
     fab.textContent = '♞';
     fab.title = 'Tampilkan panel CEKAK V2 (geser untuk pindah)';
     fab.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;width:48px;height:48px;border-radius:50%;background:rgba(17,17,17,0.92);color:#69f0ae;border:2px solid #69f0ae;font-size:28px;line-height:44px;text-align:center;user-select:none;touch-action:none;cursor:grab;box-shadow:0 3px 16px rgba(0,0,0,0.6);display:none;align-items:center;justify-content:center';
+    state.fab = fab;
     document.body.appendChild(fab);
     var dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
     function down(e) {

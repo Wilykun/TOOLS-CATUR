@@ -264,11 +264,25 @@ self.onmessage = function (ev) {
     if (!bytes || !bytes.length) return null;
     const url = URL.createObjectURL(new Blob([WASM_WORKER_SRC], { type: 'application/javascript' }));
     const w = new Worker(url);
+    URL.revokeObjectURL(url);
+    let initTimer = null;
     await new Promise((res, rej) => {
-      const to = setTimeout(() => rej(new Error('wasm-worker-timeout')), 20000);
+      initTimer = setTimeout(() => {
+        w.terminate();
+        rej(new Error('wasm-worker-timeout'));
+      }, 20000);
       w.onmessage = (e) => {
-        if (e.data.type === 'ready') { clearTimeout(to); res(); }
-        else if (e.data.type === 'error') { clearTimeout(to); rej(new Error(e.data.err)); }
+        if (e.data.type === 'ready') { clearTimeout(initTimer); res(); }
+        else if (e.data.type === 'error') {
+          clearTimeout(initTimer);
+          w.terminate();
+          rej(new Error(e.data.err));
+        }
+      };
+      w.onerror = (e) => {
+        clearTimeout(initTimer);
+        w.terminate();
+        rej(new Error(e.message || 'wasm-worker-error'));
       };
       const buf = bytes.buffer.slice(0);
       w.postMessage({ type: 'init', bytes: buf }, [buf]);
@@ -287,6 +301,11 @@ self.onmessage = function (ev) {
       if (!p) return;
       eng.pending.delete(d.id);
       if (d.error) p.reject(new Error(d.error)); else p.resolve({ ok: true, move: d.move, score: d.score, depth: d.depth, nodes: d.nodes, candidates: d.candidates || null });
+    };
+    w.onerror = (err) => {
+      say('engine-worker-error', { err: err.message || String(err) });
+      eng.pending.forEach((p) => p.reject(new Error('worker-error')));
+      eng.pending.clear();
     };
     say('engine-ready', { engine: eng.name, thread: 'worker', wasm: true });
     return eng;
@@ -555,7 +574,7 @@ self.onmessage = function (ev) {
   }
 
   /** satu langkah: baca fen -> engine -> tap -> verifikasi */
-  async function step() {
+  async function step(gen) {
     const g = g0();
     const st = currentState();
     if (!st) return { skipped: 'no-game' };
@@ -595,6 +614,9 @@ self.onmessage = function (ev) {
     } catch (e) {
       say('engine-error', { err: e.message });
       return { err: 'engine:' + e.message };
+    }
+    if (gen != null && (S.stop || S.gen !== gen)) {
+      return { skipped: 'stopped' };
     }
     if (!mv) return { err: 'no-move' };
 
@@ -646,11 +668,11 @@ self.onmessage = function (ev) {
     return { ok: true, mv };
   }
 
-  async function loop() {
+  async function loop(gen) {
     const opts = S.opts;
     S.startedAt = Date.now();
     say('autopilot-start', { opts: JSON.parse(JSON.stringify(opts)) });
-    while (!S.stop) {
+    while (!S.stop && S.gen === gen) {
       const st = currentState();
       if (!st) { await jitter(250, 120); continue; }
       if (st.over) {
@@ -663,11 +685,13 @@ self.onmessage = function (ev) {
       if (mineL) S.myColor = mineL;
       if (!S.myColor || !turnL || turnL !== S.myColor) { await jitter(120, 70); continue; }  // lawan sedang mikir / belum siap
       if (opts.maxMoves && S.moves >= opts.maxMoves) { say('max-moves'); break; }
-      const r = await step();
+      const r = await step(gen);
       if (r && r.err) { say('step-error', r); await jitter(opts && opts.bullet ? 60 : 300, opts && opts.bullet ? 40 : 140); }
     }
-    S.running = false;
-    say('autopilot-stop', { moves: S.moves, result: S.result });
+    if (S.gen === gen) {
+      S.running = false;
+      say('autopilot-stop', { moves: S.moves, result: S.result });
+    }
   }
 
   // =======================================================================
@@ -697,8 +721,8 @@ self.onmessage = function (ev) {
       (async () => {
         try {
           if (!S.engine) S.engine = await makeEngine(S.opts);
-          if (!S.stop && S.gen === gen) loop();
-          else S.running = false; // dibatalkan start baru / di-stop
+          if (!S.stop && S.gen === gen) loop(gen);
+          else if (S.gen === gen) S.running = false; // dibatalkan stop
         } catch (e) {
           say('start-error', { err: e.message });
           if (S.gen === gen) S.running = false;
